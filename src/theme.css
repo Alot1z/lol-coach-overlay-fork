@@ -2,7 +2,7 @@
    Loaded AFTER each window's own stylesheet, so it re-points the variables every window already
    uses and sets the common window chrome. Rules:
    - One type family: Archivo. Its narrow width (wdth 62) is for big numbers; normal width for text.
-   - Warm graphite, not navy. Gold = warning / happened again; teal = good / on / clean; red = bad.
+   - Warm graphite, not navy. Amber = happened again / missed; teal = done right / on / clean; red = bad.
    - Nothing smaller than 12px; body text 14-15px. No all-caps monospace labels. */
 
 :root {
@@ -13,7 +13,7 @@
   --ink: #f2f0eb;
   --ink-2: #d8d6d0;
   --mute: #a7a6a1;
-  --faint: #75746f;
+  --faint: #8a8984;           /* faint text; 5:1 on #18191a */
   --rule: #2a2a2b;
   --rule-2: #3a3a3b;
   --gold: #f3c66f;            /* brand accent */

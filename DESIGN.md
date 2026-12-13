@@ -8,7 +8,7 @@ colors:
   bone-ink: "#f2f0eb"
   bone-ink-soft: "#d8d6d0"
   ash-mute: "#a7a6a1"
-  ash-faint: "#75746f"
+  ash-faint: "#8a8984"
   hairline: "#2a2a2b"
   hairline-strong: "#3a3a3b"
   tilt-amber: "#ffa53a"
@@ -135,7 +135,7 @@ A near-monochrome graphite sheet, with two signal colors that each mean exactly 
 - **Graphite Raised** (#18191a): one step up, for rows, inputs, recommendation cards and fit boxes.
 - **Graphite Pressed** (#222324): two steps up, for hover and pressed states.
 - **Bone Ink** (#f2f0eb): primary text and big numbers. **Bone Ink Soft** (#d8d6d0) is for secondary prose such as tips and "why" lines.
-- **Ash Mute** (#a7a6a1): labels and sublines. **Ash Faint** (#75746f): footnotes and placeholders.
+- **Ash Mute** (#a7a6a1): labels and sublines. **Ash Faint** (#8a8984): footnotes and placeholders; the quietest text that still passes AA (5:1 on Graphite Raised).
 - **Hairline** (#2a2a2b) and **Hairline Strong** (#3a3a3b): rules, dividers and control borders.
 
 ### Legacy

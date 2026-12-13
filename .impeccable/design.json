@@ -54,7 +54,7 @@
           "#222324",
           "#2a2a2b",
           "#3a3a3b",
-          "#75746f",
+          "#8a8984",
           "#a7a6a1",
           "#f2f0eb"
         ]
@@ -165,7 +165,7 @@
       "refersTo": "input",
       "description": "Text and key fields.",
       "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Paste your key\">",
-      "css": ".ds-input{font-family:Archivo,Segoe UI,sans-serif;font-size:14px;color:#f2f0eb;background:#18191a;border:1px solid #3a3a3b;border-radius:6px;padding:8px 10px}.ds-input::placeholder{color:#75746f}.ds-input:hover{border-color:#4a4a4b}.ds-input:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
+      "css": ".ds-input{font-family:Archivo,Segoe UI,sans-serif;font-size:14px;color:#f2f0eb;background:#18191a;border:1px solid #3a3a3b;border-radius:6px;padding:8px 10px}.ds-input::placeholder{color:#8a8984}.ds-input:hover{border-color:#4a4a4b}.ds-input:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
     },
     {
       "name": "Death Chip",

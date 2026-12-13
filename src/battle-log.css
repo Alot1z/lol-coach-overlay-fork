@@ -424,7 +424,7 @@ body {
   --v-bg: rgba(17, 18, 19, 0.96);
   --v-ink: #f2f0eb;
   --v-mute: #a7a6a1;
-  --v-faint: #75746f;
+  --v-faint: #8a8984;   /* 5:1 on every Battle Log surface; #75746f failed AA */
   --v-rule: #2a2a2b;
   --v-red: #ff5c70;
   --v-green: #6fd59a;
@@ -629,7 +629,7 @@ body {
 .v-phases .ph-lbl { font-size: 12px; color: var(--v-faint); }
 .v-phases .ph-item b { font-size: 14px; font-weight: 800; color: var(--v-ink); margin-left: 2px; }
 .v-phases .ph-item.top { color: var(--v-ink); }
-.v-phases .ph-item.top b { color: var(--amber, #ffa53a); }
+.v-phases .ph-item.top b { color: var(--v-ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
 /* Tough matchups (under "How you die", balances height with "Champion pool") */
 .v-tough { border-top: 1px solid var(--v-rule); padding-top: 9px; }
@@ -644,7 +644,7 @@ body {
 .v-tm .g { font-size: 12px; color: var(--v-mute); line-height: 1.2; }
 .v-tm .w { font-size: 18px; font-weight: 800; text-align: right; }
 .v-tm .w.bad { color: var(--v-red); }
-.v-tm .w.warn { color: var(--amber, #ffa53a); }
+.v-tm .w.warn { color: var(--v-ink); }
 
 /* AI Recommended picks (full-width bottom band) */
 .v-recs { margin-top: 12px; border-top: 1px solid var(--v-rule); padding-top: 10px; }
@@ -666,7 +666,7 @@ body {
 .v-ai-btn.stale { border-color: rgba(255, 165, 58, 0.5); color: var(--amber, #ffa53a); }
 .v-ai-btn:disabled { opacity: 0.6; cursor: default; }
 
-.v-rec-err { font-size: 12px; color: var(--amber, #ffa53a); margin-bottom: 6px; line-height: 1.35; }
+.v-rec-err { font-size: 12.5px; color: var(--ink-2, #d8d6d0); margin-bottom: 6px; line-height: 1.35; padding: 5px 9px; border-radius: 6px; background: var(--bg-1, #18191a); border: 1px solid var(--rule-2, #3a3a3b); }
 
 .v-fit-read { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
 .fit-box {
@@ -677,7 +677,7 @@ body {
 }
 .fit-box b { font-size: 12px; font-weight: 700; }
 .fit-box.good b { color: var(--teal); }
-.fit-box.warn b { color: var(--amber, #ffa53a); }
+.fit-box.warn b { color: var(--v-ink); }
 .fit-box span { color: var(--ink-2, #d8d6d0); }
 
 .v-rec-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -686,7 +686,7 @@ body {
   padding: 8px 10px; border-radius: 7px;
   background: var(--bg-1, #18191a);
   border: 1px solid var(--v-rule);
-  border-top: 2px solid color-mix(in srgb, var(--teal) 50%, transparent);
+  border-top: 1px solid var(--v-rule);
   transition: background 0.15s, border-color 0.15s;
 }
 .v-rec-card.swapping { justify-content: center; align-items: center; text-align: center; opacity: 0.75; }
@@ -707,7 +707,7 @@ body {
 .rec-top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .rec-top .nm { font-size: 14px; font-weight: 700; color: var(--v-ink); line-height: 1.2; }
 .rec-role { font-size: 12px; color: var(--v-mute); }
-.rec-tag { font-size: 12px; font-weight: 600; color: var(--teal); line-height: 1.2; }
+.rec-tag { font-size: 12px; font-weight: 600; color: var(--ink-2, #d8d6d0); line-height: 1.2; }
 .rec-why { font-size: 12.5px; color: var(--ink-2, #d8d6d0); line-height: 1.32; }
 .v-link-btn {
   background: none; border: none; padding: 0; font: inherit; font-size: 12px;
@@ -829,3 +829,8 @@ body {
   .entry-toggle { grid-template-columns: 24px minmax(70px, 1fr) 12px 30px 66px 0 minmax(0, 1.2fr) 76px 12px; }
   .entry-stats { visibility: hidden; }
 }
+
+/* ══ Colorize: amber means "again", teal means "done right"; nothing else borrows them ══ */
+.entry-chevron { color: var(--v-mute); }
+.entry-research { color: var(--v-mute); text-shadow: none; }
+.v-drillbar b { color: var(--v-ink); }
