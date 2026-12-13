@@ -460,7 +460,7 @@ function renderTrends(t) {
   const order = leaks.map((_, i) => i)
   const cols = leaks.map((_, i) => (i === drillIdx && leaks.length > 1 ? 'minmax(0, 2fr)' : 'minmax(0, 1fr)')).join(' ') || 'minmax(0, 1fr)'
   // "Last game" only when the deciding game really is the newest one; otherwise name that game.
-  const shortDay = (iso) => { const d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
+  const shortDay = (iso) => { const d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).replace(' ', '\u00a0') }
   const lastWhen = (l) => {
     if (l.lastIsNewest !== false) return l.scope === 'session' ? 'last session' : 'last game'
     const g = l.lastGame || {}
@@ -516,10 +516,13 @@ function renderTrends(t) {
   const nums = []
   if (!keys.has('pocket_gold') && t.avgGoldOnDeath != null) nums.push([`${t.avgGoldOnDeath.toLocaleString('en-US')}g`, 'Unspent gold when you die', `average · ${t.highGoldDeaths} deaths holding 1,200g+`])
   if (!keys.has('cs_dropoff') && t.avgEarlyCspm != null && t.avgLateCspm != null) nums.push([`${t.avgEarlyCspm} → ${t.avgLateCspm}`, 'CS/min', 'before / after 15 min'])
-  if (!keys.has('long_sessions') && sb?.block1to3?.wr != null && sb?.block4Plus?.wr != null) nums.push([`${sb.block1to3.wr}% → ${sb.block4Plus.wr}%`, 'Session win rate', 'games 1–3 / game 4 on'])
+  // Win-rate splits need 3+ decided games on each side; below that one game swings it to 0% or 100%.
+  const decided = (b) => (b ? (b.wins ?? 0) + (b.losses ?? 0) : 0)
+  const enough = (a, b) => a?.wr != null && b?.wr != null && decided(a) >= 3 && decided(b) >= 3
+  if (!keys.has('long_sessions') && enough(sb?.block1to3, sb?.block4Plus)) nums.push([`${sb.block1to3.wr}% → ${sb.block4Plus.wr}%`, 'Session win rate', 'games 1–3 / game 4 on'])
   if (!keys.has('pre_obj_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.preObjDeaths), 'Pre-objective deaths', 'within 60s of a Dragon or Baron spawn'])
   if (!keys.has('early_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.totalEarlyDeaths), 'Deaths before 4:00', `in ${t.earlyDeathGames} of ${t.srGamesWithTelemetry} games`])
-  if (!keys.has('late_night') && sb?.daytime?.wr != null && sb.lateNight.games) nums.push([`${sb.daytime.wr}% → ${sb.lateNight.wr}%`, 'Daytime vs late night', 'win rate, after 11 PM'])
+  if (!keys.has('late_night') && enough(sb?.daytime, sb?.lateNight)) nums.push([`${sb.daytime.wr}% → ${sb.lateNight.wr}%`, 'Daytime vs late night', 'win rate, after 11 PM'])
   const numCells = nums.slice(0, 4)
   const numsHtml = numCells.length ? `<div class="v-nums" style="grid-template-columns: repeat(${numCells.length}, minmax(0, 1fr))">${numCells.map(([v, k, s]) =>
     `<div><div class="n-v nar">${escapeHtml(v)}</div><div class="n-k">${escapeHtml(k)}</div><div class="n-s">${escapeHtml(s)}</div></div>`).join('')}</div>` : ''

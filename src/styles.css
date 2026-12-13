@@ -402,3 +402,12 @@ body.clickthrough.collapsed #drag-grip { background: var(--bg-2); }
 #waiting-screen, #game-bar { padding-left: 18px; }
 body.clickthrough #game-bar, body.clickthrough #waiting-screen { padding-left: 36px; }
 body.clickthrough #jg-zone { padding-left: 4px; }
+
+/* Waiting bar: the drill must never slide under the menu. The status line gives way (with …) instead. */
+.waiting-brand { flex-shrink: 0; }
+.waiting-sub { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#session-pill { flex-shrink: 0; max-width: none; }
+#session-pill .sess-tip { max-width: none; overflow: visible; }
+/* The menu grew a Trends tile (~214px from the right edge): keep bar content clear of it. */
+#game-bar, #waiting-screen { padding-right: 232px; }
+body.menu-collapsed #game-bar, body.menu-collapsed #waiting-screen { padding-right: 26px; }
