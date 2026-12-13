@@ -254,7 +254,7 @@ function entryHTML(e, isOpen = false) {
   const date     = fmtDate(e.date)
   const dLog     = Array.isArray(e.deathLog) ? e.deathLog : []
   const hasAI    = !!e.analysis
-  const expandable = hasAI || dLog.length > 0 || (e.earlyCspm && e.lateCspm)
+  const expandable = hasAI || dLog.length > 0 || (e.earlyCspm && e.lateCspm) || !!latestPayload.trends?.gameLeaks?.[e.date]
   const hasResearch = !!e.matchupResearchUsed
 
   const analysisBlock = hasAI
@@ -274,27 +274,39 @@ function entryHTML(e, isOpen = false) {
       }).join('')}</div>`
     : ''
 
+  // Which of your top leaks this game repeated (amber ✕) or kept clean (teal ✓). Only games inside the Trends range have marks.
+  const marks = [...(latestPayload.trends?.gameLeaks?.[e.date] ?? [])].sort((a, b) => a.rank - b.rank)
+  const nAgain = marks.filter(m => m.again).length
+  const nClean = marks.length - nAgain
+  const leakCell = marks.length
+    ? `<span class="entry-leaks" aria-label="${nAgain} leaks again, ${nClean} clean">${nAgain ? `<span class="again">✕ ${nAgain} again</span>` : ''}${nAgain && nClean ? ' · ' : ''}${nClean ? `<span class="ok">✓ ${nClean} clean</span>` : ''}</span>`
+    : '<span class="entry-leaks"></span>'
+  const leaksBlock = marks.length
+    ? `<div class="entry-leakmarks">${marks.map(m => `<span class="lk ${m.again ? 'again' : 'ok'}">${m.again ? '✕' : '✓'} ${escapeHtml(m.title)}</span>`).join('')}</div>`
+    : ''
+
   const resultWord = e.result === 'Win' ? 'Win' : e.result === 'Lose' ? 'Loss' : 'No result'
   const champName = escapeHtml(e.champion ?? 'Unknown champion')
   const panelId = `entry-${String(e.date || Math.random()).replace(/[^a-zA-Z0-9]/g, '')}`
   const cells = `
       <span class="result-badge ${result}" aria-label="${resultWord}">${badge}</span>
       <span class="entry-champ">${champName}</span>
-      ${hasResearch ? '<span class="entry-research" title="Matchup research loaded: coaching used a live search">✦<span class="sr-only"> matchup research used</span></span>' : ''}
+      <span class="entry-research"${hasResearch ? ' title="Matchup research loaded: coaching used a live search">✦<span class="sr-only"> matchup research used</span>' : '>'}</span>
       <span class="entry-pos">${escapeHtml(pos)}</span>
       <span class="entry-kda">${kda}</span>
       <span class="entry-stats">${stats}</span>
+      ${leakCell}
       <span class="entry-date">${date}</span>`
   const toggle = expandable
     ? `<button class="entry-toggle" aria-expanded="${isOpen}" aria-controls="${panelId}">${cells}<span class="entry-chevron" aria-hidden="true">▾</span></button>`
-    : `<div class="entry-toggle static">${cells}</div>`
+    : `<div class="entry-toggle static">${cells}<span class="entry-chevron"></span></div>`
 
   return `<div class="log-entry${expandable ? ' has-analysis' : ''}${isOpen ? ' expanded' : ''}">
     <div class="entry-summary">
       ${toggle}
       <button class="btn-delete" data-date="${escapeHtml(e.date)}" aria-label="Delete ${champName} game from ${date}" title="Delete this game (you can undo)">✕</button>
     </div>
-    ${expandable ? `<div class="entry-analysis" id="${panelId}">${analysisBlock}${metaHtml}${deathsHtml}</div>` : ''}
+    ${expandable ? `<div class="entry-analysis" id="${panelId}">${leaksBlock}${analysisBlock}${metaHtml}${deathsHtml}</div>` : ''}
   </div>`
 }
 
@@ -330,26 +342,53 @@ function renderTrends(t) {
     </div>`
 
   // ── Top 5 leaks as cards. Amber = it happened again last game. Teal = you did it right last game.
+  // The leak you're drilling leads (wider, first); the rest follow in rank order.
   const leaks = t.topLeaks ?? []
   const drill = t.activeDrill
   const when = (l) => (l.scope === 'session' ? 'session' : 'game')
-  const cards = leaks.length ? `<div class="v-cards" style="grid-template-columns: repeat(${leaks.length}, minmax(0, 1fr))">
-      ${leaks.map((l, i) => {
+  const drillIdx = drill?.id ? leaks.findIndex(l => l.key === drill.id) : -1
+  const order = drillIdx >= 0 ? [drillIdx, ...leaks.map((_, i) => i).filter(i => i !== drillIdx)] : leaks.map((_, i) => i)
+  const cols = drillIdx >= 0 && leaks.length > 1
+    ? `minmax(0, 2fr) repeat(${leaks.length - 1}, minmax(0, 1fr))`
+    : `repeat(${Math.max(1, leaks.length)}, minmax(0, 1fr))`
+  const cards = leaks.length ? `<div class="v-cards" style="grid-template-columns: ${cols}">
+      ${order.map((i) => {
+        const l = leaks[i]
         const state = l.repeated === false ? 'ok' : l.repeated === true ? 'again' : 'na'
         const word = state === 'ok' ? `Clean last ${when(l)}` : state === 'again' ? `Again last ${when(l)}` : 'Not measured yet'
-        const isDrill = drill?.id && l.key === drill.id
-        return `<div class="v-card ${state}" title="${escapeHtml(l.text)}">
-          <div class="c-top"><span class="c-rank nar">${i + 1}</span>${isDrill ? '<span class="c-drill">Drill</span>' : ''}</div>
+        const mark = state === 'ok' ? '✓ ' : state === 'again' ? '✕ ' : ''
+        const sr = l.text ? `<span class="sr-only">${escapeHtml(l.text)}</span>` : ''
+        if (i === drillIdx) {
+          const why = state === 'ok' ? 'You kept it clean last game. Make it stick.'
+            : state === 'again' ? 'It happened again last game. This is the one to fix.'
+            : 'Your one focus this game.'
+          return `<div class="v-card ${state} drill">
+          <div class="c-top"><span class="c-rank nar">${i + 1}</span><span class="c-state">${mark}${word}</span></div>
+          <div class="c-drillrow">
+            <div class="c-stat nar">${escapeHtml(l.stat)}</div>
+            <div class="c-main">
+              <div class="c-title">${escapeHtml(l.title)}</div>
+              <div class="c-sub">${escapeHtml(l.sub)}</div>
+            </div>
+          </div>
+          <div class="c-goal"><b>Drill this game:</b> ${escapeHtml(drill.title)}</div>
+          <div class="c-tip">${why} ${escapeHtml(l.tip)}</div>
+          ${sr}
+        </div>`
+        }
+        return `<div class="v-card ${state}">
+          <div class="c-top"><span class="c-rank nar">${i + 1}</span></div>
           <div class="c-stat nar">${escapeHtml(l.stat)}</div>
           <div class="c-title">${escapeHtml(l.title)}</div>
           <div class="c-sub">${escapeHtml(l.sub)}</div>
           <div class="c-tip">${escapeHtml(l.tip)}</div>
-          <div class="c-state">${state === 'ok' ? '✓ ' : state === 'again' ? '✕ ' : ''}${word}</div>
-          ${l.text ? `<span class="sr-only">${escapeHtml(l.text)}</span>` : ''}
+          <div class="c-state">${mark}${word}</div>
+          ${sr}
         </div>`
       }).join('')}
     </div>` : `<div class="v-cards none"><div class="v-card ok"><div class="c-stat nar">0</div><div class="c-title">No recurring leaks</div><div class="c-tip">Nothing keeps showing up in your ${covered}. Keep it that way.</div></div></div>`
-  const drillLine = drill?.title
+  // Only when the drill isn't one of the cards does it need its own line.
+  const drillLine = drill?.title && drillIdx < 0
     ? `<div class="v-drillbar"><b>Drill this game:</b> ${escapeHtml(drill.title)}<span>${escapeHtml(drill.detail || '')}</span></div>` : ''
 
   // ── Numbers strip: what isn't already a card
@@ -362,7 +401,8 @@ function renderTrends(t) {
   if (!keys.has('pre_obj_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.preObjDeaths), 'Pre-objective deaths', 'in the 60s before a spawn'])
   if (!keys.has('early_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.totalEarlyDeaths), 'Deaths before 4:00', `in ${t.earlyDeathGames} of ${t.srGamesWithTelemetry} games`])
   if (!keys.has('late_night') && sb?.daytime?.wr != null) nums.push([`${sb.daytime.wr}%`, 'Daytime win rate', sb.lateNight.games ? `${sb.lateNight.wr}% after 11 PM` : 'no late-night games'])
-  const numsHtml = nums.length ? `<div class="v-nums">${nums.slice(0, 4).map(([v, k, s]) =>
+  const numCells = nums.slice(0, 4)
+  const numsHtml = numCells.length ? `<div class="v-nums" style="grid-template-columns: repeat(${numCells.length}, minmax(0, 1fr))">${numCells.map(([v, k, s]) =>
     `<div><div class="n-v nar">${escapeHtml(v)}</div><div class="n-k">${escapeHtml(k)}</div><div class="n-s">${escapeHtml(s)}</div></div>`).join('')}</div>` : ''
 
   // ── How you die + Tough matchups (left) | Champion pool (right)
@@ -383,11 +423,15 @@ function renderTrends(t) {
   let deaths
   if (t.taggedDeathsTotal > 0) {
     const per = Math.max(1, Math.ceil(t.taggedDeathsTotal / 120))
+    // If the top cause is already a leak card, point at that card instead of repeating it in red.
+    const causeRank = leaks.findIndex(l => l.key === 'death_cause') + 1
     deaths = `<div class="v-panel"><div class="p-h">How you die <span>${t.taggedDeathsTotal} deaths</span></div>
       ${tags.map((x, i) => {
         const pct = Math.round((x.count / t.taggedDeathsTotal) * 100)
         const ticks = Array(Math.max(1, Math.round(x.count / per))).fill('<i></i>').join('')
-        return `<div class="d-row ${i === 0 ? 'top' : ''}"><span class="d-n">${escapeHtml(x.tag)}</span><span class="d-t">${ticks}</span><span class="d-v nar">${pct}%</span></div>`
+        const top = i === 0 ? (causeRank ? ' top linked' : ' top') : ''
+        const ref = i === 0 && causeRank ? ` <em class="d-ref">leak ${causeRank}</em>` : ''
+        return `<div class="d-row${top}"><span class="d-n">${escapeHtml(x.tag)}${ref}</span><span class="d-t">${ticks}</span><span class="d-v nar">${pct}%</span></div>`
       }).join('')}
       ${phaseHtml}
       <div class="p-foot">${per === 1 ? 'One tick per death.' : `One tick per ${per} deaths.`} Tags are editable in Post-Game.</div></div>`

@@ -132,3 +132,20 @@ test('buildChampionFitRequest supports single-pick swap with extraExclude', () =
   assert.ok(parsed)
   assert.deepEqual(parsed.picks.map(p => p.champion), ['Vex'])
 })
+
+test('computeHabitTrends marks each game with the top leaks it repeated or kept clean', () => {
+  const at = (h) => new Date(Date.UTC(2026, 11, 10, h)).toISOString()
+  const games = [
+    mkGame({ date: at(20), deathLog: [{ time: 100, killer: 'Lee Sin' }, { time: 900, killer: 'Ahri' }] }),
+    mkGame({ date: at(19), deathLog: [{ time: 150, killer: 'Lee Sin' }] }),
+    mkGame({ date: at(18), deathLog: [{ time: 700, killer: 'Ahri' }] }),
+  ]
+  const t = H.computeHabitTrends(games, [], 20)
+  const early = t.topLeaks.find(l => l.key === 'early_deaths')
+  assert.ok(early, 'early deaths should be a top leak')
+  const mark = (date) => (t.gameLeaks[date] || []).find(m => m.key === 'early_deaths')
+  assert.equal(mark(at(20)).again, true)
+  assert.equal(mark(at(18)).again, false)
+  assert.equal(mark(at(20)).title, early.title)
+  assert.doesNotThrow(() => structuredClone(t))   // must survive IPC: no functions in the payload
+})

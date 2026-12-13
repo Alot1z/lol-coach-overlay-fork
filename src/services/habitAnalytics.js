@@ -187,13 +187,16 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
     for (const g of games) { const v = check(g); if (v !== null && v !== undefined) return { v, g } }
     return null
   }
+  const leakChecks = new Map()   // leak -> check(g); kept out of the leak object so it never crosses IPC
   const add = (severity, score, label, stat, sub, tip, text, check) => {
     const last = check ? lastVerdict(check) : null
-    leaks.push({
+    const leak = {
       severity, score, label, stat, sub, tip, text,
       repeated: last ? last.v : null,
       lastGame: last ? { champion: last.g.champion || null, date: last.g.date || null } : null,
-    })
+    }
+    leaks.push(leak)
+    if (check) leakChecks.set(leak, check)
   }
   const deathsOf = (g) => (Array.isArray(g.deathLog) ? g.deathLog : [])
   const srOnly = (fn) => (g) => (g.isARAM ? null : fn(g))
@@ -330,10 +333,23 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
   for (const l of leaks) Object.assign(l, DESCRIBE[l.label]?.() || { key: l.label, title: l.label, headline: l.text })
 
   const SEV_RANK = { high: 0, med: 1, info: 2 }
-  const topLeaks = leaks
+  const ranked = leaks
     .sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity] || b.score - a.score)
     .slice(0, 5)
-    .map(({ score, ...l }) => l)
+  const topLeaks = ranked.map(({ score, ...l }) => l)
+
+  // Per game: which of the top 5 leaks happened again (true) or stayed clean (false) in it.
+  // Keyed by the game's date (the id the Matches list uses); games a leak can't judge are left out.
+  const gameLeaks = {}
+  for (const g of games) {
+    if (!g.date) continue
+    const marks = []
+    ranked.forEach((l, i) => {
+      const v = leakChecks.get(l)?.(g)
+      if (v === true || v === false) marks.push({ key: l.key, rank: i + 1, title: l.title, again: v })
+    })
+    if (marks.length) gameLeaks[g.date] = marks
+  }
 
   const result = {
     sampleSize: games.length,
@@ -356,6 +372,7 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
     hardMatchups: computePersonalBans(battleLog, history, limit).slice(0, 3),
     champStats,
     topLeaks,
+    gameLeaks,
     sessionBreakdown,
   }
   result.activeDrill = selectActiveHabitDrillFromTrends(result)

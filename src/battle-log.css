@@ -788,3 +788,44 @@ body {
 #action-bar .ui-btn { padding: 6px 12px; font-size: 13px; }
 .ui-btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, transparent); }
 .ui-btn.danger:hover { background: color-mix(in srgb, var(--red) 12%, var(--bg-1, #18191a)); }
+
+/* ══ Layout: the drilled leak leads the board ══ */
+.v-card.drill { padding: 10px 14px 10px; gap: 4px; }
+.v-card.drill .c-top { gap: 10px; }
+.v-card.drill .c-top .c-state { margin-top: 0; }
+.c-drillrow { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.v-card.drill .c-stat { font-size: 40px; flex-shrink: 0; overflow: visible; }
+.c-main { min-width: 0; }
+.v-card.drill .c-title { font-size: 16px; }
+.c-goal { font-size: 13px; color: var(--v-ink); margin-top: 4px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--c) 28%, transparent); }
+.c-goal b { font-weight: 700; color: var(--c); }
+.v-card.drill .c-tip { font-size: 12.5px; color: var(--ink-2, #d8d6d0); }
+
+/* How you die: the top cause points at its leak card instead of repeating it in red */
+.d-row { grid-template-columns: 118px minmax(0, 1fr) 38px; }
+.d-row.top.linked .d-n { color: var(--v-ink); font-weight: 700; }
+.d-row.top.linked .d-t i { background: #8c8b85; }
+.d-row.top.linked .d-v { color: var(--v-ink); }
+.d-ref { font-style: normal; font-size: 12px; font-weight: 600; color: var(--v-mute); margin-left: 4px; white-space: nowrap; }
+
+/* Matches: one fixed grid so every column lines up, plus the leaks each game repeated or kept clean */
+.entry-toggle {
+  display: grid; align-items: center; column-gap: 10px;
+  grid-template-columns: 24px minmax(70px, 1.2fr) 12px 30px 66px minmax(0, 1.3fr) minmax(0, 1.3fr) 76px 12px;
+}
+.entry-research { margin-left: 0; text-shadow: none; }
+.entry-champ { min-width: 0; }
+.entry-pos, .entry-kda { min-width: 0; }
+.entry-kda { font-variant-numeric: tabular-nums; }
+.entry-date { text-align: right; font-variant-numeric: tabular-nums; }
+.entry-leaks { font-size: 13px; color: var(--v-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.entry-leaks .again { color: var(--amber, #ffa53a); font-weight: 600; }
+.entry-leaks .ok { color: var(--teal); font-weight: 600; }
+.entry-leakmarks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.entry-leakmarks .lk { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--v-rule); background: #1c1d1e; }
+.entry-leakmarks .lk.again { color: var(--amber, #ffa53a); border-color: color-mix(in srgb, var(--amber, #ffa53a) 35%, transparent); }
+.entry-leakmarks .lk.ok { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 35%, transparent); }
+@media (max-width: 720px) {
+  .entry-toggle { grid-template-columns: 24px minmax(70px, 1fr) 12px 30px 66px 0 minmax(0, 1.2fr) 76px 12px; }
+  .entry-stats { visibility: hidden; }
+}
