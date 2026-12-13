@@ -2,10 +2,14 @@ let activeTab = 'matches'
 let latestPayload = { battleLog: [], history: [], trends: null, champRecs: null, hasAiKey: false, trendsFingerprint: '', skippedCount: 0 }
 let recsLoading = false
 let recsError = null
+let skipError = null               // { idx, msg }: a failed Skip, shown inside that pick's card
 const swappingSlots = new Map()   // slot index -> champion name being swapped out
 
 const UNDO_MS = 8000
-const pendingDeletes = new Map()   // entry date -> timeout id; the row is hidden until the timer commits the delete
+const pendingDeletes = new Map()   // entry date -> { timer, deadline, remaining, label }; the row is hidden until the timer commits
+let undoPaused = false
+let focusAfterDelete = null        // date of the row below the last deleted one, for focus when the bar goes away
+let lastDeleted = null
 let matchCount = 0
 let barMode = null                 // null | 'undo' | 'confirm-clear'
 
@@ -27,9 +31,49 @@ function showUndoBar() {
   const n = pendingDeletes.size
   if (!n) { hideBar(); return }
   barMode = 'undo'
-  actionBar.innerHTML = `<span>${n === 1 ? 'Match deleted' : `${n} matches deleted`}</span>
-    <button class="ui-btn" data-bar="undo">Undo</button>`
+  const only = n === 1 ? [...pendingDeletes.values()][0] : null
+  // The rule drains with the last delete's remaining time; hovering the bar pauses it.
+  const latest = Math.max(...[...pendingDeletes.values()].map(d => (undoPaused ? d.remaining : d.deadline - Date.now())))
+  const left = Math.max(0, Math.min(UNDO_MS, latest))
+  actionBar.innerHTML = `<span>${only ? `${escapeHtml(only.label)} deleted` : `${n} matches deleted`}</span>
+    <button class="ui-btn" data-bar="undo">Undo</button>
+    <i class="undo-timer" aria-hidden="true" style="animation-duration:${UNDO_MS}ms; animation-delay:-${UNDO_MS - left}ms"></i>`
+  actionBar.classList.toggle('paused', undoPaused)
   actionBar.classList.remove('hidden')
+}
+function startUndoTimer(date, ms) {
+  const d = pendingDeletes.get(date)
+  if (!d) return
+  d.deadline = Date.now() + ms
+  d.timer = setTimeout(() => {
+    const hadFocus = actionBar.contains(document.activeElement)
+    commitDelete(date)
+    if (barMode === 'undo') showUndoBar()
+    if (hadFocus) {
+      if (barMode === 'undo') actionBar.querySelector('[data-bar="undo"]')?.focus()
+      else focusRow(focusAfterDelete) || document.getElementById('log-list').focus()
+    }
+  }, ms)
+}
+function setUndoPaused(paused) {
+  if (barMode !== 'undo' || paused === undoPaused) return
+  undoPaused = paused
+  for (const [date, d] of pendingDeletes) {
+    if (paused) { clearTimeout(d.timer); d.remaining = Math.max(0, d.deadline - Date.now()) }
+    else startUndoTimer(date, d.remaining)
+  }
+  actionBar.classList.toggle('paused', paused)
+}
+actionBar.addEventListener('mouseenter', () => setUndoPaused(true))
+actionBar.addEventListener('mouseleave', () => setUndoPaused(false))
+// Focus a row's expand button (or its delete button when it can't expand). Returns true if it found the row.
+function focusRow(date) {
+  if (!date) return false
+  const del = document.querySelector(`#log-list .btn-delete[data-date="${CSS.escape(date)}"]`)
+  if (!del) return false
+  const t = del.closest('.entry-summary')?.querySelector('button.entry-toggle')
+  ;(t || del).focus()
+  return true
 }
 function showClearConfirm() {
   barMode = 'confirm-clear'
@@ -43,15 +87,17 @@ actionBar.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-bar]')
   if (!b) return
   if (b.dataset.bar === 'undo') {
-    for (const t of pendingDeletes.values()) clearTimeout(t)
+    for (const d of pendingDeletes.values()) clearTimeout(d.timer)
     pendingDeletes.clear()
+    undoPaused = false
     hideBar()
     renderMatches(latestPayload.battleLog, latestPayload.history)
+    focusRow(lastDeleted)
   } else if (b.dataset.bar === 'cancel') {
     hideBar()
     document.getElementById('btn-clear-all').focus()
   } else if (b.dataset.bar === 'clear') {
-    for (const t of pendingDeletes.values()) clearTimeout(t)
+    for (const d of pendingDeletes.values()) clearTimeout(d.timer)
     pendingDeletes.clear()
     hideBar()
     await window.battleLog.clearAll()
@@ -60,19 +106,23 @@ actionBar.addEventListener('click', async (e) => {
 
 function commitDelete(date) {
   if (!pendingDeletes.has(date)) return
-  clearTimeout(pendingDeletes.get(date))
+  clearTimeout(pendingDeletes.get(date).timer)
   pendingDeletes.delete(date)
+  if (!pendingDeletes.size) undoPaused = false
   window.battleLog.deleteEntry(date)
 }
 function flushPendingDeletes() {
   for (const date of [...pendingDeletes.keys()]) commitDelete(date)
 }
-function deleteWithUndo(date) {
+function deleteWithUndo(date, label = 'Match') {
   if (!date || pendingDeletes.has(date)) return
-  pendingDeletes.set(date, setTimeout(() => {
-    commitDelete(date)
-    if (barMode === 'undo') showUndoBar()
-  }, UNDO_MS))
+  const rows = [...document.querySelectorAll('#log-list .btn-delete')].map(b => b.dataset.date)
+  const i = rows.indexOf(date)
+  focusAfterDelete = rows[i + 1] || rows[i - 1] || null
+  lastDeleted = date
+  pendingDeletes.set(date, { timer: null, deadline: 0, remaining: UNDO_MS, label })
+  if (undoPaused) pendingDeletes.get(date).remaining = UNDO_MS
+  else startUndoTimer(date, UNDO_MS)
   renderMatches(latestPayload.battleLog, latestPayload.history)
   showUndoBar()
   actionBar.querySelector('[data-bar="undo"]')?.focus()
@@ -126,11 +176,26 @@ function updateClearAll() {
   document.getElementById('btn-clear-all').style.display = activeTab === 'matches' && matchCount > 0 ? '' : 'none'
 }
 
-// Keyboard: Esc cancels an open confirmation, otherwise closes. Ctrl+1 / Ctrl+2 switch tabs.
+// Keyboard: Esc backs out one step at a time: the Clear all confirmation, then the open row you're in,
+// then the undo bar (the delete goes through), and only then closes the window. Ctrl+1 / Ctrl+2 switch tabs.
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     e.preventDefault()
     if (barMode === 'confirm-clear') { hideBar(); document.getElementById('btn-clear-all').focus(); return }
+    const openRow = document.activeElement?.closest?.('.log-entry.expanded')
+    if (openRow) {
+      openRow.classList.remove('expanded')
+      const t = openRow.querySelector('button.entry-toggle')
+      t?.setAttribute('aria-expanded', 'false')
+      t?.focus()
+      return
+    }
+    if (barMode === 'undo') {
+      const hadFocus = actionBar.contains(document.activeElement)
+      flushPendingDeletes(); hideBar()
+      if (hadFocus) focusRow(focusAfterDelete) || document.getElementById('log-list').focus()
+      return
+    }
     closeWindow()
     return
   }
@@ -141,7 +206,13 @@ document.addEventListener('keydown', (e) => {
 })
 
 window.battleLog.onData((payload) => {
+  const prev = latestPayload
   latestPayload = payload || { battleLog: [], history: [], trends: null }
+  // An AI error belongs to the data it was about: new games or a key change make it stale.
+  if (latestPayload.hasAiKey !== prev.hasAiKey || latestPayload.trendsFingerprint !== prev.trendsFingerprint) {
+    recsError = null
+    skipError = null
+  }
   renderMatches(latestPayload.battleLog, latestPayload.history)
   renderTrends(latestPayload.trends)
 })
@@ -150,7 +221,7 @@ window.battleLog.onData((payload) => {
 document.getElementById('log-list').addEventListener('click', (e) => {
   const delBtn = e.target.closest('.btn-delete')
   if (delBtn) {
-    deleteWithUndo(delBtn.dataset.date)
+    deleteWithUndo(delBtn.dataset.date, delBtn.dataset.label)
     return
   }
   const toggle = e.target.closest('.entry-toggle')
@@ -245,12 +316,17 @@ function renderMatches(battleLog = [], history = []) {
     if (last && last.key === key) last.items.push(e)
     else groups.push({ key, label: dayLabel(e.date), items: [e] })
   }
+  // Leak marks only exist for games inside the Trends range: say where that range ends.
+  const t = latestPayload.trends
+  const cutAt = t?.gameLeaks && latestPayload.range !== 'all' && t.sampleSize && merged.length > t.sampleSize ? t.sampleSize : -1
+  const cutHtml = `<div class="range-cut">Leak marks cover your last ${cutAt} matches. Change the range on Trends to mark more.</div>`
+  let idx = 0
   list.innerHTML = groups.map(g => {
     const w = g.items.filter(e => e.result === 'Win').length
     const l = g.items.filter(e => e.result === 'Lose').length
     const n = g.items.length
-    return `<div class="day-head" role="heading" aria-level="3"><b>${escapeHtml(g.label)}</b><span>${n} ${n === 1 ? 'game' : 'games'} · ${w}W ${l}L</span></div>`
-      + g.items.map(e => entryHTML(e, open.has(e.date))).join('')
+    return `<div class="day-head" role="heading" aria-level="2"><b>${escapeHtml(g.label)}</b><span>${n} ${n === 1 ? 'game' : 'games'} · ${w}W ${l}L</span></div>`
+      + g.items.map(e => (idx++ === cutAt ? cutHtml : '') + entryHTML(e, open.has(e.date))).join('')
   }).join('')
 }
 
@@ -279,7 +355,7 @@ const EMPTY_MATCHES = 'No games saved yet. Play a game with Rift SensAI running 
 function entryHTML(e, isOpen = false) {
   const result   = e.result === 'Win' ? 'win' : e.result === 'Lose' ? 'lose' : 'none'
   const badge    = e.result === 'Win' ? 'W'   : e.result === 'Lose' ? 'L'   : '?'
-  const pos      = { TOP:'Top', JUNGLE:'JG', MIDDLE:'Mid', BOTTOM:'Bot', UTILITY:'Sup' }[e.position] ?? (e.position ?? '')
+  const pos      = { TOP:'Top', JUNGLE:'JG', MIDDLE:'Mid', BOTTOM:'Bot', UTILITY:'Sup' }[e.position] ?? (e.isARAM ? 'ARAM' : '–')
   const kda      = `${e.kills ?? 0}/${e.deaths ?? 0}/${e.assists ?? 0}`
   const cspm     = e.cspm != null ? `${Number(e.cspm).toFixed(1)} cs/m`
                  : (e.cs != null && e.gameTime > 60 ? `${(e.cs / (e.gameTime / 60)).toFixed(1)} cs/m` : '')
@@ -288,8 +364,8 @@ function entryHTML(e, isOpen = false) {
   const date     = fmtDate(e.date)
   const dLog     = Array.isArray(e.deathLog) ? e.deathLog : []
   const hasAI    = !!e.analysis
-  const expandable = hasAI || dLog.length > 0 || (e.earlyCspm && e.lateCspm) || !!latestPayload.trends?.gameLeaks?.[e.date]
   const hasResearch = !!e.matchupResearchUsed
+  const expandable = hasAI || dLog.length > 0 || (e.earlyCspm && e.lateCspm) || !!latestPayload.trends?.gameLeaks?.[e.date] || hasResearch
 
   const analysisBlock = hasAI
     ? `<div class="entry-ai-text">${escapeHtml(e.analysis)}</div>`
@@ -298,6 +374,7 @@ function entryHTML(e, isOpen = false) {
   const metaParts = []
   if (e.earlyCspm && e.lateCspm) metaParts.push(`CS/min: ${e.earlyCspm} before 15 min → ${e.lateCspm} after`)
   if (e.avgGoldOnDeath != null)  metaParts.push(`Unspent gold when you died: ${e.avgGoldOnDeath}g on average`)
+  if (hasResearch)               metaParts.push('Coaching used live matchup research')
   const metaHtml = metaParts.length ? `<div class="entry-meta">${metaParts.join(' · ')}</div>` : ''
 
   const deathsHtml = dLog.length
@@ -313,7 +390,7 @@ function entryHTML(e, isOpen = false) {
   const nAgain = marks.filter(m => m.again).length
   const nClean = marks.length - nAgain
   const leakCell = marks.length
-    ? `<span class="entry-leaks" aria-label="${nAgain} leaks again, ${nClean} clean">${nAgain ? `<span class="again">✕ ${nAgain} again</span>` : ''}${nAgain && nClean ? ' · ' : ''}${nClean ? `<span class="ok">✓ ${nClean} clean</span>` : ''}</span>`
+    ? `<span class="entry-leaks"><span aria-hidden="true">${nAgain ? `<span class="again">✕ ${nAgain} again</span>` : ''}${nAgain && nClean ? ' · ' : ''}${nClean ? `<span class="ok">✓ ${nClean} clean</span>` : ''}</span><span class="sr-only">${nAgain} leaks again, ${nClean} clean</span></span>`
     : '<span class="entry-leaks"></span>'
   const leaksBlock = marks.length
     ? `<div class="entry-leakmarks">${marks.map(m => `<span class="lk ${m.again ? 'again' : 'ok'}">${m.again ? '✕' : '✓'} ${escapeHtml(m.title)}</span>`).join('')}</div>`
@@ -325,7 +402,6 @@ function entryHTML(e, isOpen = false) {
   const cells = `
       <span class="result-badge ${result}"><span aria-hidden="true">${badge}</span><span class="sr-only">${resultWord}</span></span>
       <span class="entry-champ">${champName}</span>
-      <span class="entry-research"${hasResearch ? ' title="Matchup research loaded: coaching used a live search">✦<span class="sr-only"> matchup research used</span>' : '>'}</span>
       <span class="entry-pos">${escapeHtml(pos)}</span>
       <span class="entry-kda">${kda}</span>
       <span class="entry-stats">${stats}</span>
@@ -338,7 +414,7 @@ function entryHTML(e, isOpen = false) {
   return `<div class="log-entry${expandable ? ' has-analysis' : ''}${isOpen ? ' expanded' : ''}">
     <div class="entry-summary">
       ${toggle}
-      <button class="btn-delete" data-date="${escapeHtml(e.date)}" aria-label="Delete ${champName} game from ${date}" title="Delete this game (you can undo)">✕</button>
+      <button class="btn-delete" data-date="${escapeHtml(e.date)}" data-label="${champName} game (${escapeHtml(date)})" aria-label="Delete ${champName} game from ${date}" title="Delete this game (you can undo)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     ${expandable ? `<div class="entry-analysis" id="${panelId}">${leaksBlock}${analysisBlock}${metaHtml}${deathsHtml}</div>` : ''}
   </div>`
@@ -391,6 +467,7 @@ function renderTrends(t) {
     return ['on', [g.champion, shortDay(g.date)].filter(Boolean).join(', ')].join(' ').trim()
   }
   const MIN_GAMES = 3
+  const unit = (l) => (l.unit ? `<span class="c-unit">${escapeHtml(l.unit)}</span>` : '')
   const cards = leaks.length ? `<div class="v-cards" style="grid-template-columns: ${cols}">
       ${order.map((i) => {
         const l = leaks[i]
@@ -405,9 +482,9 @@ function renderTrends(t) {
           return `<div class="v-card ${state} drill">
           <div class="c-top"><span class="c-rank nar">${i + 1}</span><span class="c-state">${mark}${word}</span></div>
           <div class="c-drillrow">
-            <div class="c-stat nar">${escapeHtml(l.stat)}</div>
+            <div class="c-stat nar">${escapeHtml(l.stat)}${unit(l)}</div>
             <div class="c-main">
-              <div class="c-title">${escapeHtml(l.title)}</div>
+              <h3 class="c-title">${escapeHtml(l.title)}</h3>
               <div class="c-sub">${escapeHtml(l.sub)}</div>
             </div>
           </div>
@@ -418,8 +495,8 @@ function renderTrends(t) {
         }
         return `<div class="v-card ${state}">
           <div class="c-top"><span class="c-rank nar">${i + 1}</span></div>
-          <div class="c-stat nar">${escapeHtml(l.stat)}</div>
-          <div class="c-title">${escapeHtml(l.title)}</div>
+          <div class="c-stat nar">${escapeHtml(l.stat)}${unit(l)}</div>
+          <h3 class="c-title">${escapeHtml(l.title)}</h3>
           <div class="c-sub">${escapeHtml(l.sub)}</div>
           <div class="c-tip">${escapeHtml(l.tip)}</div>
           <div class="c-state">${mark}${word}</div>
@@ -467,7 +544,7 @@ function renderTrends(t) {
     const per = Math.max(1, Math.ceil(t.taggedDeathsTotal / 120))
     // If the top cause is already a leak card, point at that card instead of repeating it in red.
     const causeRank = leaks.findIndex(l => l.key === 'death_cause') + 1
-    deaths = `<div class="v-panel"><div class="p-h">How you die <span>${t.taggedDeathsTotal} deaths</span></div>
+    deaths = `<div class="v-panel"><h2 class="p-h">How you die <span>${t.taggedDeathsTotal} deaths</span></h2>
       ${tags.map((x, i) => {
         const pct = Math.round((x.count / t.taggedDeathsTotal) * 100)
         const ticks = Array(Math.max(1, Math.round(x.count / per))).fill('<i></i>').join('')
@@ -478,12 +555,12 @@ function renderTrends(t) {
       ${phaseHtml}
       <div class="p-foot">${per === 1 ? 'One tick per death.' : `One tick per ${per} deaths.`} Tags are editable in Post-Game.</div></div>`
   } else {
-    deaths = `<div class="v-panel"><div class="p-h">How you die</div>${phaseHtml}<p class="v-empty">Deaths get tagged after each match.</p></div>`
+    deaths = `<div class="v-panel"><h2 class="p-h">How you die</h2>${phaseHtml}<p class="v-empty">Deaths get tagged after each match.</p></div>`
   }
 
   const hard = (t.hardMatchups ?? []).slice(0, 3)
   const toughHtml = `<div class="v-panel v-tough">
-    <div class="p-h">Tough matchups <span>ban radar: enemies you lose to and die to most</span></div>
+    <h2 class="p-h">Tough matchups <span>ban radar: enemies you lose to and die to most</span></h2>
     ${hard.length ? hard.map(m => {
       const id = champIds[m.champion]
       const pic = id ? `<img src="${PORTRAIT_BASE}/${id}.png" alt="">` : `<span class="ph">${escapeHtml(String(m.champion).slice(0, 1))}</span>`
@@ -497,7 +574,7 @@ function renderTrends(t) {
   </div>`
 
   const champs = (t.champStats ?? []).slice(0, 6)
-  const champsHtml = `<div class="v-panel"><div class="p-h">Champion pool <span>${covered}</span></div>
+  const champsHtml = `<div class="v-panel"><h2 class="p-h">Champion pool <span>${covered}</span></h2>
     ${champs.map(c => {
       const id = champIds[c.champion]
       const pic = id ? `<img src="${PORTRAIT_BASE}/${id}.png" alt="">` : `<span class="ph">${escapeHtml(String(c.champion).slice(0, 1))}</span>`
@@ -543,7 +620,7 @@ function renderChampionRecs(t, champIds) {
       : `<button class="v-ai-btn primary" data-action="recs">Analyze pool</button>`
   }
 
-  const errHtml = recsError ? `<div class="v-rec-err">${escapeHtml(recsError)}</div>` : ''
+  const errHtml = recsError ? `<div class="v-rec-err" role="alert">${escapeHtml(recsError)}</div>` : ''
 
   let bodyHtml = ''
   if (recsLoading && !hasPicks) {
@@ -571,6 +648,7 @@ function renderChampionRecs(t, champIds) {
       return `<div class="v-rec-card">
         <div class="rec-head">${pic}<div class="rec-meta"><div class="rec-top"><span class="nm">${escapeHtml(p.champion)}</span>${role}</div>${tag}</div>${skipBtn}</div>
         <div class="rec-why">${escapeHtml(p.reason)}</div>
+        ${skipError?.idx === i ? `<div class="rec-err" role="alert">${escapeHtml(skipError.msg)}</div>` : ''}
       </div>`
     }).join('')}</div>`
 
@@ -591,7 +669,7 @@ function renderChampionRecs(t, champIds) {
   }
 
   return `<div class="v-panel v-recs">
-    <div class="p-h"><span><b>Recommended picks</b> <em>${escapeHtml(sub)}</em></span>${btnHtml}</div>
+    <div class="p-h"><span><h2 class="rec-h">Recommended picks</h2> <em>${escapeHtml(sub)}</em></span>${btnHtml}</div>
     ${errHtml}${bodyHtml}
   </div>`
 }
@@ -609,7 +687,18 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
       const em = board.querySelector('.v-rec em')
       if (em) em.textContent = r === 'all' ? 'Loading all saved matches…' : `Loading last ${r} matches…`
     }
-    await window.battleLog.setRange?.(r)   // main saves it and sends fresh trends for that range
+    // If fresh trends don't arrive, put the old range back and say so instead of hanging dimmed.
+    const label = r === 'all' ? 'all saved matches' : `last ${r} matches`
+    const fail = () => {
+      const still = document.querySelector('#trends-view .v-board.loading')
+      if (!still) return
+      renderTrends(latestPayload.trends)
+      const em = document.querySelector('#trends-view .v-rec em')
+      if (em) em.textContent = `Couldn't load ${label}. Still showing ${latestPayload.range === 'all' ? 'all saved matches' : `last ${latestPayload.trends?.sampleSize ?? ''} matches`}.`
+    }
+    const guard = setTimeout(fail, 8000)
+    try { await window.battleLog.setRange?.(r) }   // main saves it and sends fresh trends for that range
+    catch { clearTimeout(guard); fail() }
     return
   }
 
@@ -627,6 +716,7 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
     if (!champ || Number.isNaN(idx) || swappingSlots.has(idx)) return
     swappingSlots.set(idx, champ)
     recsError = null
+    skipError = null
     renderTrends(latestPayload.trends)
     try {
       const res = await window.battleLog.swapRecommended?.({ champion: champ, index: idx })
@@ -637,13 +727,12 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
         if (typeof res.skippedCount === 'number') latestPayload.skippedCount = res.skippedCount
       } else {
         if (typeof res?.skippedCount === 'number') latestPayload.skippedCount = res.skippedCount
-        recsError = res?.error === 'parse-failed'
-          ? `Skipped ${champ}, but the AI didn't send a clean replacement. Click Refresh.`
-          : friendlyAiError(res?.error)
+        if (res?.error === 'parse-failed') recsError = `Skipped ${champ}, but the AI didn't send a clean replacement. Click Refresh.`
+        else skipError = { idx, msg: `Couldn't skip ${champ}. ${friendlyAiError(res?.error, 'try Skip again')}` }
       }
     } catch (err) {
       swappingSlots.delete(idx)
-      recsError = friendlyAiError(err?.message)
+      skipError = { idx, msg: `Couldn't skip ${champ}. ${friendlyAiError(err?.message, 'try Skip again')}` }
     }
     renderTrends(latestPayload.trends)
     document.querySelector(`#trends-view .rec-skip[data-idx="${idx}"]`)?.focus()
@@ -655,6 +744,7 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
   const forceRefresh = aiBtn.dataset.action === 'recs-refresh'
   recsLoading = true
   recsError = null
+  skipError = null
   renderTrends(latestPayload.trends)
   try {
     const res = await window.battleLog.recommendChampions?.(forceRefresh)
@@ -674,16 +764,18 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
 })
 
 // Turn AI error codes and raw provider messages into a plain problem + what to do next.
-function friendlyAiError(code) {
+// `next` is what to do afterwards ("click Refresh" for the band, "try Skip again" inside a pick).
+function friendlyAiError(code, next = 'click Refresh') {
   const c = String(code || '').toLowerCase()
+  const Next = next.charAt(0).toUpperCase() + next.slice(1)
   if (c === 'no-key') return 'No AI key yet. Click AI on the bar and paste a Gemini or Claude key.'
   if (c === 'too-few-games') return 'Play at least 3 matches so the AI has something to study.'
-  if (c === 'parse-failed') return 'The AI sent an answer it couldn\'t read. Click Refresh to try again.'
+  if (c === 'parse-failed') return `The AI sent an answer it couldn't read. ${Next}.`
   if (c === 'invalid-swap') return 'That pick changed before it could be skipped. Click Refresh.'
-  if (/401|403|invalid.*key|api[ _-]?key|unauthori|permission/.test(c)) return 'Your AI key was rejected. Check it under AI on the bar, then click Refresh.'
-  if (/429|quota|rate|resource[ _-]?exhausted|overloaded|529/.test(c)) return 'The AI is busy or out of quota right now. Wait a minute, then click Refresh.'
-  if (/fetch|network|enotfound|econn|etimedout|timeout|offline|socket/.test(c)) return 'Couldn\'t reach the AI. Check your internet connection, then click Refresh.'
-  return 'Couldn\'t get picks from the AI. Click Refresh to try again.'
+  if (/401|403|invalid.*key|api[ _-]?key|unauthori|permission/.test(c)) return `Your AI key was rejected. Check it under AI on the bar, then ${next}.`
+  if (/429|quota|rate|resource[ _-]?exhausted|overloaded|529/.test(c)) return `The AI is busy or out of quota right now. Wait a minute, then ${next}.`
+  if (/fetch|network|enotfound|econn|etimedout|timeout|offline|socket/.test(c)) return `Couldn't reach the AI. Check your internet connection, then ${next}.`
+  return `The AI didn't answer. ${Next}.`
 }
 
 function fmtTime(s) {

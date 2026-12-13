@@ -627,3 +627,31 @@ body {
 /* A clean card's number is still a count of misses: teal is the verdict line's job, the number stays ink. */
 .v-card.ok .c-stat { color: var(--ink, #f2f0eb); }
 .v-cards.none .v-card.ok .c-stat { color: var(--c); }
+
+/* ══ Medium fixes from the second critique ══ */
+/* Real headings, styled exactly as before */
+h2.p-h, h3.c-title, h2.rec-h { margin: 0; }
+h2.p-h { margin-bottom: 6px; }
+h2.rec-h { display: inline; font-size: 15px; font-weight: 700; color: var(--v-ink); }
+/* Every leak number carries its unit */
+.c-unit { font-family: var(--font-ui); font-size: 12px; font-weight: 600; color: var(--v-mute); margin-left: 5px; letter-spacing: 0; font-stretch: normal; font-variation-settings: normal; }
+.v-card.drill .c-unit { font-size: 13px; }
+/* Matches: no research column; positions never collide with KDA */
+.entry-toggle { grid-template-columns: 24px minmax(70px, 1.2fr) 36px 66px minmax(0, 1.3fr) minmax(0, 1.3fr) 44px 12px; }
+.entry-pos { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) {
+  .entry-toggle { grid-template-columns: 24px minmax(70px, 1fr) 36px 66px 0 minmax(0, 1.2fr) 44px 12px; }
+}
+.btn-delete svg { display: block; }
+/* Where leak marks stop */
+.range-cut { margin: 6px 14px; padding: 6px 0; border-top: 1px dashed var(--rule-2, #3a3a3b); font-size: 12px; color: var(--v-mute); text-align: center; }
+/* Undo bar: a rule that drains over the undo window; hovering pauses it */
+#action-bar { position: relative; overflow: hidden; }
+.undo-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--v-mute); transform-origin: left; animation-name: undo-drain; animation-timing-function: linear; animation-fill-mode: forwards; }
+#action-bar.paused .undo-timer { animation-play-state: paused; }
+@keyframes undo-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .undo-timer { display: none; } }
+/* Range switch: the record dims too while new numbers load */
+.v-board.loading .v-rec b, .v-board.loading .v-rec > span { opacity: 0.4; }
+/* A failed Skip, inside that pick */
+.rec-err { margin-top: 6px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2, #d8d6d0); padding: 4px 8px; border-radius: 5px; background: var(--bg-1, #18191a); border: 1px solid var(--rule-2, #3a3a3b); }

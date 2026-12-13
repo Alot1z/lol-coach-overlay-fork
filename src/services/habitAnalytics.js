@@ -235,22 +235,22 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
     const drop = +(avgEarlyCspm - avgLateCspm).toFixed(1)
     if (drop >= 1.2) {
       add(drop >= 2.0 ? 'high' : 'med', Math.round(drop * 25), 'CS DROP-OFF', `${avgEarlyCspm} → ${avgLateCspm}`,
-        'CS/min, 0–15m vs 15m+', 'Catch side waves between fights.',
+        'before vs after 15 min', 'Catch side waves between fights.',
         `CS/min drops from ${avgEarlyCspm} (0–15m) to ${avgLateCspm} (15m+) — catch side waves between fights.`,
       srOnly(g => { const e = parseFloat(g.earlyCspm), l = parseFloat(g.lateCspm); return isNaN(e) || isNaN(l) || !g.position || g.position === 'UTILITY' || g.position === 'JUNGLE' ? null : e - l >= 1.2 }))
     }
   }
   if (preObjDeaths >= 3 && srGamesWithTelemetry >= 2) {
     const perGame = preObjDeaths / srGamesWithTelemetry
-    add(perGame >= 1.5 ? 'high' : 'med', Math.round(perGame * 30), 'PRE-OBJECTIVE DEATHS', String(preObjDeaths),
-      'deaths within 60s of a Dragon or Baron spawn', 'No face-checks before Dragon/Baron.',
+    add(perGame >= 1.5 ? 'high' : 'med', Math.round(perGame * 30), 'PRE-OBJECTIVE DEATHS', perGame.toFixed(1),
+      `${preObjDeaths} deaths within 60s of a Dragon or Baron spawn`, 'No face-checks before Dragon/Baron.',
       `${preObjDeaths} deaths within 60s before an objective spawn — avoid face-checking or overextending right before Dragon/Baron.`,
       srOnly(g => (g.preObjDeaths != null ? g.preObjDeaths > 0 : deathsOf(g).length ? deathsOf(g).some(x => !!x.nearObj) : ((g.deaths ?? 1) === 0 ? false : null))))
   }
   const avgDeaths = srGames >= 3 ? +(srDeaths / srGames).toFixed(1) : null
   if (avgDeaths !== null && avgDeaths >= 6) {
     add(avgDeaths >= 8 ? 'high' : 'med', Math.round(avgDeaths * 8), 'DEATHS PER GAME', String(avgDeaths),
-      `deaths a game, across ${srGames} SR games`, 'Aim for 5 or fewer: pick fights.',
+      `across ${srGames} Summoner's Rift games`, 'Aim for 5 or fewer: pick fights.',
       `Averaging ${avgDeaths} deaths per SR game over ${srGames} games — aim for 5 or fewer by picking fights more carefully.`,
       srOnly(g => (g.deaths == null ? null : g.deaths >= 6)))
   }
@@ -275,14 +275,14 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
   const { block1to3: fresh, block4Plus: long, daytime: day, lateNight: night } = sessionBreakdown
   if (long.wr !== null && fresh.wr !== null && long.wins + long.losses >= 3 && fresh.wr - long.wr >= 10) {
     const gap = fresh.wr - long.wr
-    add(gap >= 20 ? 'high' : 'med', gap * 2, 'LONG SESSIONS', `${long.wr}% WR`,
+    add(gap >= 20 ? 'high' : 'med', gap * 2, 'LONG SESSIONS', `${long.wr}%`,
       `game 4+ vs ${fresh.wr}% in games 1–3`, 'Stop after 3 games or 2 losses.',
       `Win rate falls from ${fresh.wr}% in games 1–3 to ${long.wr}% from game 4 on — end sessions earlier.`,
       g => ((sessionIdx.get(g) ?? 0) >= 4 ? lost(g) : null))
   }
   if (night.wr !== null && day.wr !== null && night.wins + night.losses >= 3 && day.wr - night.wr >= 10) {
     const gap = day.wr - night.wr
-    add(gap >= 20 ? 'high' : 'med', gap * 2, 'LATE NIGHT', `${night.wr}% WR`,
+    add(gap >= 20 ? 'high' : 'med', gap * 2, 'LATE NIGHT', `${night.wr}%`,
       `11PM–6AM vs ${day.wr}% daytime`, 'Play ranked earlier in the day.',
       `Win rate is ${night.wr}% late at night (11PM–6AM) vs ${day.wr}% in the daytime — queue ranked earlier.`,
       g => { const h = new Date(g.date || 0).getHours(); return (h >= 23 || h < 6) ? lost(g) : null })
@@ -332,6 +332,13 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
       headline: `${worstChamp.champion} isn't working right now: ${worstChamp.wins}W–${worstChamp.losses}L.` }),
   }
   for (const l of leaks) Object.assign(l, DESCRIBE[l.label]?.() || { key: l.label, title: l.label, headline: l.text })
+  // Every card's number says what it counts, so cards can be compared at a glance.
+  const UNITS = {
+    'EARLY DEATHS (<4:00)': 'games', 'GOLD ON DEATH': 'avg', 'CS DROP-OFF': 'CS/min',
+    'PRE-OBJECTIVE DEATHS': 'a game', 'DEATHS PER GAME': 'a game', 'TOP DEATH CAUSE': 'of deaths',
+    'LONG SESSIONS': 'win rate', 'LATE NIGHT': 'win rate', 'STRUGGLING ON': 'win rate',
+  }
+  for (const l of leaks) l.unit = UNITS[l.label] || ''
 
   const SEV_RANK = { high: 0, med: 1, info: 2 }
   const ranked = leaks
