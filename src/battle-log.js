@@ -362,7 +362,7 @@ function renderTrends(t) {
   if (!t || !t.sampleSize) {
     // No range switch here: there is nothing to switch between yet.
     el.innerHTML = `<div class="v-board"><div class="v-head"><span class="v-rec">No matches yet</span></div>
-      <p class="v-empty">Play a game with Rift SensAI running. After your first match this board shows your top 5 leaks, how you die, and your champion pool.</p></div>`
+      <p class="v-empty">Play a game with Rift SensAI running. After 3 matches this board shows your top 5 leaks, how you die, and your champion pool.</p></div>`
     requestTrendsFit()
     return
   }
@@ -376,25 +376,31 @@ function renderTrends(t) {
     </div>`
 
   // ── Top 5 leaks as cards. Amber = it happened again last game. Teal = you did it right last game.
-  // The leak you're drilling leads (wider, first); the rest follow in rank order.
+  // Cards stay in rank order; the leak you're drilling is the wide one, wherever it ranks.
   const leaks = t.topLeaks ?? []
   const drill = t.activeDrill
-  const when = (l) => (l.scope === 'session' ? 'session' : 'game')
-  const drillIdx = drill?.id ? leaks.findIndex(l => l.key === drill.id) : -1
-  const order = drillIdx >= 0 ? [drillIdx, ...leaks.map((_, i) => i).filter(i => i !== drillIdx)] : leaks.map((_, i) => i)
-  const cols = drillIdx >= 0 && leaks.length > 1
-    ? `minmax(0, 2fr) repeat(${leaks.length - 1}, minmax(0, 1fr))`
-    : `repeat(${Math.max(1, leaks.length)}, minmax(0, 1fr))`
+  const drillKey = drill?.leakKey || drill?.id
+  const drillIdx = drillKey ? leaks.findIndex(l => l.key === drillKey) : -1
+  const order = leaks.map((_, i) => i)
+  const cols = leaks.map((_, i) => (i === drillIdx && leaks.length > 1 ? 'minmax(0, 2fr)' : 'minmax(0, 1fr)')).join(' ') || 'minmax(0, 1fr)'
+  // "Last game" only when the deciding game really is the newest one; otherwise name that game.
+  const shortDay = (iso) => { const d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
+  const lastWhen = (l) => {
+    if (l.lastIsNewest !== false) return l.scope === 'session' ? 'last session' : 'last game'
+    const g = l.lastGame || {}
+    return ['on', [g.champion, shortDay(g.date)].filter(Boolean).join(', ')].join(' ').trim()
+  }
+  const MIN_GAMES = 3
   const cards = leaks.length ? `<div class="v-cards" style="grid-template-columns: ${cols}">
       ${order.map((i) => {
         const l = leaks[i]
         const state = l.repeated === false ? 'ok' : l.repeated === true ? 'again' : 'na'
-        const word = state === 'ok' ? `Clean last ${when(l)}` : state === 'again' ? `Again last ${when(l)}` : 'Not measured yet'
+        const word = state === 'ok' ? `Clean ${lastWhen(l)}` : state === 'again' ? `Again ${lastWhen(l)}` : 'Not measured yet'
         const mark = state === 'ok' ? '✓ ' : state === 'again' ? '✕ ' : ''
         const sr = l.text ? `<span class="sr-only">${escapeHtml(l.text)}</span>` : ''
         if (i === drillIdx) {
-          const why = state === 'ok' ? 'You kept it clean last game. Make it stick.'
-            : state === 'again' ? 'It happened again last game. This is the one to fix.'
+          const why = state === 'ok' ? `You kept it clean ${lastWhen(l)}. Make it stick.`
+            : state === 'again' ? `It happened again ${lastWhen(l)}. This is the one to fix.`
             : 'Your one focus this game.'
           return `<div class="v-card ${state} drill">
           <div class="c-top"><span class="c-rank nar">${i + 1}</span><span class="c-state">${mark}${word}</span></div>
@@ -420,7 +426,9 @@ function renderTrends(t) {
           ${sr}
         </div>`
       }).join('')}
-    </div>` : `<div class="v-cards none"><div class="v-card ok"><div class="c-stat nar">0</div><div class="c-title">No recurring leaks</div><div class="c-tip">Nothing keeps showing up in your ${covered}. Keep it that way.</div></div></div>`
+    </div>` : t.sampleSize < MIN_GAMES
+      ? `<div class="v-cards none"><div class="v-card na"><div class="c-stat nar">${t.sampleSize}/${MIN_GAMES}</div><div class="c-title">Leaks show up after ${MIN_GAMES} games</div><div class="c-tip">${t.sampleSize === 1 ? '1 game' : `${t.sampleSize} games`} so far. A habit has to repeat before it counts.</div></div></div>`
+      : `<div class="v-cards none"><div class="v-card ok"><div class="c-stat nar">0</div><div class="c-title">No recurring leaks</div><div class="c-tip">Nothing keeps showing up in your ${covered}. Keep it that way.</div></div></div>`
   // Only when the drill isn't one of the cards does it need its own line.
   const drillLine = drill?.title && drillIdx < 0
     ? `<div class="v-drillbar"><b>Drill this game:</b> ${escapeHtml(drill.title)}<span>${escapeHtml(drill.detail || '')}</span></div>` : ''

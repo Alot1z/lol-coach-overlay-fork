@@ -623,3 +623,7 @@ body {
 .c-tip, .rec-why, .fit-box span, .v-empty { text-wrap: pretty; }
 .c-title, .p-h { text-wrap: balance; }
 .n-v, .c-stat, .d-v, .v-cp .w, .v-tm .w, .v-rec b, .v-rec span { font-variant-numeric: tabular-nums; }
+
+/* A clean card's number is still a count of misses: teal is the verdict line's job, the number stays ink. */
+.v-card.ok .c-stat { color: var(--ink, #f2f0eb); }
+.v-cards.none .v-card.ok .c-stat { color: var(--c); }

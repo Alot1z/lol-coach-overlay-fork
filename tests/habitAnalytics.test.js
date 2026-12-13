@@ -149,3 +149,40 @@ test('computeHabitTrends marks each game with the top leaks it repeated or kept 
   assert.equal(mark(at(20)).title, early.title)
   assert.doesNotThrow(() => structuredClone(t))   // must survive IPC: no functions in the payload
 })
+
+test('drill follows the leak ranking: top drillable leak that happened again', () => {
+  const t = {
+    srGamesWithTelemetry: 10, earlyDeathGames: 5, totalEarlyDeaths: 5, preObjDeaths: 20,
+    avgGoldOnDeath: 700, deathGoldCount: 10, avgEarlyCspm: 6, avgLateCspm: 5.5,
+    topLeaks: [
+      { key: 'death_cause', repeated: true },
+      { key: 'pre_obj_deaths', repeated: true },
+      { key: 'early_deaths', repeated: false },
+    ],
+  }
+  const d = H.selectActiveHabitDrillFromTrends(t)
+  assert.equal(d.id, 'pre_obj_deaths')
+  assert.equal(d.leakKey, 'pre_obj_deaths')
+  // Nothing repeated: highest-ranked drillable leak
+  t.topLeaks[1].repeated = false
+  assert.equal(H.selectActiveHabitDrillFromTrends(t).id, 'pre_obj_deaths')
+  // deaths_per_game drills clean deaths but points at its own card
+  t.topLeaks = [{ key: 'deaths_per_game', repeated: true }]
+  const d2 = H.selectActiveHabitDrillFromTrends(t)
+  assert.equal(d2.id, 'clean_deaths')
+  assert.equal(d2.leakKey, 'deaths_per_game')
+})
+
+test('leaks record whether the deciding game is the newest match', () => {
+  const games = [
+    mkGame({ date: '2026-12-10T22:00:00.000Z', position: 'JUNGLE' }),
+    mkGame({ date: '2026-12-10T20:00:00.000Z' }),
+    mkGame({ date: '2026-12-09T20:00:00.000Z' }),
+  ]
+  const t = H.computeHabitTrends(games, [], 20)
+  const cs = t.topLeaks.find(l => l.key === 'cs_dropoff')
+  assert.ok(cs, 'cs_dropoff leak present')
+  assert.equal(cs.lastIsNewest, false) // jungle game skipped, so "last game" is not the newest
+  const early = t.topLeaks.find(l => l.key === 'early_deaths')
+  assert.equal(early.lastIsNewest, true)
+})

@@ -194,6 +194,7 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
       severity, score, label, stat, sub, tip, text,
       repeated: last ? last.v : null,
       lastGame: last ? { champion: last.g.champion || null, date: last.g.date || null } : null,
+      lastIsNewest: last ? last.g === games[0] : null,
     }
     leaks.push(leak)
     if (check) leakChecks.set(leak, check)
@@ -379,7 +380,46 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
   return result
 }
 
+// Leaks that have a per-game drill Post-Game can grade, keyed by leak key.
+const DRILL_FOR_LEAK = {
+  early_deaths: 'early_deaths',
+  pocket_gold: 'pocket_gold',
+  cs_dropoff: 'cs_dropoff',
+  pre_obj_deaths: 'pre_obj_deaths',
+  deaths_per_game: 'clean_deaths',
+}
+
 function selectActiveHabitDrillFromTrends(t) {
+  // Drill the highest-ranked leak that happened again last time; if none did, the highest-ranked
+  // drillable one. Only fall back to the fixed priority list when no top leak has a drill.
+  if (t && t.srGamesWithTelemetry >= 2 && Array.isArray(t.topLeaks)) {
+    const drillable = t.topLeaks.filter(l => DRILL_FOR_LEAK[l.key])
+    const pick = drillable.find(l => l.repeated === true) || drillable[0]
+    if (pick) {
+      const drill = habitDrillById(DRILL_FOR_LEAK[pick.key], t)
+      if (drill) return { ...drill, leakKey: pick.key }
+    }
+  }
+  return habitDrillByPriority(t)
+}
+
+function habitDrillById(id, t) {
+  const all = {
+    early_deaths: () => ({ id, title: '0 deaths before 4:00',
+      detail: `Died pre-4:00 in ${t.earlyDeathGames}/${t.srGamesWithTelemetry} SR games — respect level-3 ganks` }),
+    pocket_gold: () => ({ id, title: 'Avg gold on death < 1,000g',
+      detail: `Currently averaging ${t.avgGoldOnDeath}g unspent on death — reset on clean waves` }),
+    cs_dropoff: () => ({ id, title: 'Keep 15m+ CS drop < 1.2/min',
+      detail: `Recent drop: ${t.avgEarlyCspm} → ${t.avgLateCspm} CS/min — catch side waves mid-game` }),
+    pre_obj_deaths: () => ({ id, title: '0 deaths near objectives',
+      detail: `${t.preObjDeaths} deaths within 60s before spawns — avoid face-checking before Dragon/Baron` }),
+    clean_deaths: () => ({ id, title: 'Keep deaths ≤ 4',
+      detail: 'Focus on clean resets and high-percentage fights' }),
+  }
+  return all[id]?.() || null
+}
+
+function habitDrillByPriority(t) {
   if (!t || t.srGamesWithTelemetry < 2) {
     return {
       id: 'clean_deaths',
@@ -1003,6 +1043,7 @@ module.exports = {
   computeSessionGuard,
   computeAutoChampPools,
   selectActiveHabitDrill,
+  selectActiveHabitDrillFromTrends,
   evaluateHabitDrill,
   computePersonalBans,
   trendsFingerprint,
