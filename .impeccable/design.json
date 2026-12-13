@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T02:22:12.011Z",
+  "title": "Design System: Rift SensAI",
+  "extensions": {
+    "colorMeta": {
+      "tilt-amber": {
+        "role": "signal",
+        "displayName": "Tilt Amber",
+        "canonical": "#ffa53a",
+        "tonalRamp": [
+          "#3d2508",
+          "#6b4010",
+          "#9a5c16",
+          "#cc7a1f",
+          "#ffa53a",
+          "#ffbd6e",
+          "#ffd6a3",
+          "#ffefd9"
+        ]
+      },
+      "clutch-teal": {
+        "role": "signal",
+        "displayName": "Clutch Teal",
+        "canonical": "#00dec9",
+        "tonalRamp": [
+          "#00302b",
+          "#005950",
+          "#008377",
+          "#00b0a0",
+          "#00dec9",
+          "#4de8d8",
+          "#99f2e8",
+          "#e0fbf8"
+        ]
+      },
+      "loss-red": {
+        "role": "outcome",
+        "displayName": "Loss Red",
+        "canonical": "#ff5c70"
+      },
+      "win-green": {
+        "role": "outcome",
+        "displayName": "Win Green",
+        "canonical": "#6fd59a"
+      },
+      "graphite-window": {
+        "role": "neutral",
+        "displayName": "Graphite Window",
+        "canonical": "#111213",
+        "tonalRamp": [
+          "#111213",
+          "#18191a",
+          "#222324",
+          "#2a2a2b",
+          "#3a3a3b",
+          "#75746f",
+          "#a7a6a1",
+          "#f2f0eb"
+        ]
+      },
+      "trophy-gold": {
+        "role": "legacy",
+        "displayName": "Trophy Gold",
+        "canonical": "#f3c66f"
+      }
+    },
+    "typographyMeta": {
+      "stat-hero": {
+        "displayName": "Stat Hero",
+        "purpose": "Headline stat on leak cards; narrow width."
+      },
+      "stat": {
+        "displayName": "Stat",
+        "purpose": "Numbers strip, win rates, record."
+      },
+      "window-title": {
+        "displayName": "Window Title",
+        "purpose": "Window and header labels."
+      },
+      "section-title": {
+        "displayName": "Section Title",
+        "purpose": "Panel heads."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Analysis prose."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Sublines, states, chips; 12px floor."
+      }
+    },
+    "shadows": [
+      {
+        "name": "window",
+        "value": "0 10px 40px rgba(0, 0, 0, 0.55)",
+        "purpose": "Separates the overlay window from the game; the only shadow."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "0.15s ease",
+        "purpose": "Hover/toggle color, background and border changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow-window",
+        "value": "760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Quiet default action.",
+      "html": "<button class=\"ds-btn\">Refresh</button>",
+      "css": ".ds-btn{font-family:Archivo,Segoe UI,sans-serif;font-size:14px;font-weight:600;color:#f2f0eb;background:#18191a;border:1px solid #3a3a3b;border-radius:6px;padding:8px 12px;cursor:pointer;transition:background .15s}.ds-btn:hover{background:#222324}.ds-btn:active{background:#2a2a2b}.ds-btn:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action in a window.",
+      "html": "<button class=\"ds-btn-primary\">Save key</button>",
+      "css": ".ds-btn-primary{font-family:Archivo,Segoe UI,sans-serif;font-size:14px;font-weight:600;color:#111213;background:#f2f0eb;border:1px solid #f2f0eb;border-radius:6px;padding:8px 12px;cursor:pointer}.ds-btn-primary:hover{background:#fff}.ds-btn-primary:active{background:#d8d6d0}.ds-btn-primary:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
+    },
+    {
+      "name": "Toggle",
+      "kind": "custom",
+      "refersTo": "toggle",
+      "description": "ON/OFF/AUTO pill switch.",
+      "html": "<button class=\"ds-toggle on\">ON</button> <button class=\"ds-toggle\">OFF</button>",
+      "css": ".ds-toggle{min-width:58px;padding:6px 10px;border-radius:99px;font-family:Archivo,Segoe UI,sans-serif;font-size:13px;font-weight:700;letter-spacing:.02em;background:#222324;color:#a7a6a1;border:1px solid #3a3a3b;cursor:pointer;transition:background .15s,color .15s,border-color .15s}.ds-toggle:hover{color:#f2f0eb;border-color:#4a4a4b}.ds-toggle:active{background:#2a2a2b}.ds-toggle.on{background:rgba(0,222,201,.14);color:#00dec9;border-color:rgba(0,222,201,.55)}.ds-toggle:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
+    },
+    {
+      "name": "Leak Card",
+      "kind": "card",
+      "refersTo": "leak-card",
+      "description": "Signature Trends card: amber = again, teal = clean.",
+      "html": "<div class=\"ds-leak\"><div class=\"ds-leak-top\"><span class=\"ds-leak-rank\">#1</span><span class=\"ds-leak-drill\">Drill</span></div><div class=\"ds-leak-stat\">7 of 10</div><div class=\"ds-leak-title\">Died before first item</div><div class=\"ds-leak-sub\">games with a death before 6:00</div><div class=\"ds-leak-state\">Again last game</div></div><div class=\"ds-leak ok\"><div class=\"ds-leak-top\"><span class=\"ds-leak-rank\">#2</span></div><div class=\"ds-leak-stat\">2 of 10</div><div class=\"ds-leak-title\">Facechecked brush</div><div class=\"ds-leak-sub\">deaths with no vision</div><div class=\"ds-leak-state\">Clean ✓</div></div>",
+      "css": ".ds-leak{--c:#ffa53a;display:inline-flex;flex-direction:column;gap:3px;width:180px;vertical-align:top;margin-right:8px;padding:9px 10px 8px;border-radius:8px;background:color-mix(in srgb,var(--c) 9%,#161718);border:1px solid color-mix(in srgb,var(--c) 28%,transparent);border-top:3px solid var(--c);font-family:Archivo,Segoe UI,sans-serif;color:#f2f0eb}.ds-leak.ok{--c:#00dec9}.ds-leak-top{display:flex;justify-content:space-between;align-items:center}.ds-leak-rank{font-size:14px;font-weight:800;color:var(--c)}.ds-leak-drill{font-size:12px;font-weight:700;color:#111213;background:var(--c);border-radius:4px;padding:0 5px}.ds-leak-stat{font-size:28px;font-weight:800;line-height:1;color:var(--c);font-variation-settings:\"wdth\" 62}.ds-leak-title{font-size:14px;font-weight:700;line-height:1.2}.ds-leak-sub{font-size:12px;color:#a7a6a1}.ds-leak-state{font-size:12px;font-weight:700;color:var(--c);margin-top:4px}"
+    },
+    {
+      "name": "Recommendation Card",
+      "kind": "card",
+      "description": "AI recommended pick; hover turns amber when swappable.",
+      "html": "<div class=\"ds-rec\"><div class=\"ds-rec-nm\">Orianna <span>Mid</span></div><div class=\"ds-rec-tag\">Safe lane, late scaling</div><div class=\"ds-rec-why\">Fits your low-death games and your Lux pool.</div></div>",
+      "css": ".ds-rec{width:220px;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:7px;background:#18191a;border:1px solid #2a2a2b;border-top:2px solid rgba(0,222,201,.5);font-family:Archivo,Segoe UI,sans-serif;cursor:pointer;transition:background .15s,border-color .15s}.ds-rec:hover{background:#222324;border-color:#3a3a3b;border-top-color:#ffa53a}.ds-rec:active{background:#2a2a2b}.ds-rec:focus-visible{outline:2px solid #00dec9;outline-offset:2px}.ds-rec-nm{font-size:14px;font-weight:700;color:#f2f0eb}.ds-rec-nm span{font-size:12px;font-weight:400;color:#a7a6a1}.ds-rec-tag{font-size:12px;font-weight:600;color:#00dec9}.ds-rec-why{font-size:12.5px;color:#d8d6d0;line-height:1.32}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "description": "Text tabs with ink underline.",
+      "html": "<div class=\"ds-tabs\"><button class=\"ds-tab\">Matches</button><button class=\"ds-tab on\">Trends</button></div>",
+      "css": ".ds-tabs{display:flex;gap:20px;border-bottom:1px solid #2a2a2b}.ds-tab{background:none;border:none;border-bottom:2px solid transparent;font-family:Archivo,Segoe UI,sans-serif;font-size:15px;font-weight:500;color:#a7a6a1;padding:8px 0 10px;cursor:pointer}.ds-tab:hover{color:#f2f0eb}.ds-tab:active{color:#d8d6d0}.ds-tab.on{color:#f2f0eb;font-weight:600;border-color:#f2f0eb}.ds-tab:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Text and key fields.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Paste your key\">",
+      "css": ".ds-input{font-family:Archivo,Segoe UI,sans-serif;font-size:14px;color:#f2f0eb;background:#18191a;border:1px solid #3a3a3b;border-radius:6px;padding:8px 10px}.ds-input::placeholder{color:#75746f}.ds-input:hover{border-color:#4a4a4b}.ds-input:focus-visible{outline:2px solid #00dec9;outline-offset:2px}"
+    },
+    {
+      "name": "Death Chip",
+      "kind": "chip",
+      "refersTo": "death-chip",
+      "description": "Neutral tag for an auto-tagged death.",
+      "html": "<span class=\"ds-chip\">12:40 · Facecheck</span>",
+      "css": ".ds-chip{font-family:Archivo,Segoe UI,sans-serif;font-size:12.5px;background:#1c1d1e;border:1px solid #2a2a2b;color:#f2f0eb;border-radius:4px;padding:2px 7px}.ds-chip:hover{border-color:#3a3a3b}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Box Score",
+    "overview": "Every window reads like a sports box score: a dark sheet of big, narrow numbers, short labels, and hairline rules. The player looks once, gets the number, and goes back to the game. Decoration that doesn't carry a fact has no place on the sheet. That holds for glows, gradients, gold header bars and all-caps monospace labels, which the previous neon-HUD look relied on and which this system rejects.\n\nThe meaning lives in two signal colors and nothing else. **Tilt Amber** says *it happened again*; **Clutch Teal** says *you did it right*. Everything else is warm graphite and bone-white ink, so the two signals stand out from across the screen. Depth comes from layered tones, with slightly lighter graphite for each nested surface, not from shadows inside the window.\n\nOne type family, Archivo, does all the work. Its narrow width (`wdth` 62) is for numbers and window titles, so big stats fit in tight cards. The normal width (`wdth` 100) is for sentences.",
+    "keyCharacteristics": [
+      "Warm graphite (not navy) with bone-white ink.",
+      "Two signal colors with fixed meaning: amber = again, teal = clean.",
+      "Archivo only: narrow for numbers, normal for words.",
+      "Hairline rules and tonal steps instead of boxes and shadows.",
+      "Sentence case everywhere; nothing smaller than 12px."
+    ],
+    "rules": [
+      {
+        "name": "The Two Signals Rule",
+        "body": "Amber and teal are never decoration. If something is amber, it happened again; if it's teal, it was done right. If a color doesn't carry one of those two meanings, the element stays graphite and ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never-Color-Alone Rule",
+        "body": "Every amber or teal state also has a word or number (\"Again\", \"Clean ✓\", a count). A player who can't tell the two colors apart still gets the message.",
+        "section": "colors"
+      },
+      {
+        "name": "The Narrow Numbers Rule",
+        "body": "Numbers use `.nar` (`wdth` 62); sentences never do.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Tiny Caps Rule",
+        "body": "No all-caps monospace labels and no text below 12px. Labels are sentence case.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Shadow Rule",
+        "body": "Only the window casts a shadow. Inside it, surfaces separate by tone and hairline rules.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use Tilt Amber (#ffa53a) only to mean \"happened again / missed\" and Clutch Teal (#00dec9) only to mean \"done right / on\".",
+      "**Do** pair every signal color with a word or number.",
+      "**Do** set numbers in Archivo at `wdth` 62 and sentences at `wdth` 100.",
+      "**Do** separate surfaces with the graphite tone steps (#111213 → #18191a → #222324) and 1px hairlines.",
+      "**Do** use `minmax(0, 1fr)` grid columns so content truncates instead of widening a window.",
+      "**Do** keep in-game windows to one fact per element, readable at a glance."
+    ],
+    "donts": [
+      "**Don't** add glows, neon gradients, gold header bars, or shadows inside a window.",
+      "**Don't** use all-caps monospace labels or any text under 12px.",
+      "**Don't** use teal or amber as decoration or \"brand\" color.",
+      "**Don't** use `var(--gold)` for new warning states; use Tilt Amber.",
+      "**Don't** bring back navy backgrounds or the Outfit and JetBrains Mono fonts from the old look."
+    ]
+  }
+}

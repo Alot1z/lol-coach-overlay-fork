@@ -4,11 +4,83 @@ let recsLoading = false
 let recsError = null
 const swappingSlots = new Map()   // slot index -> champion name being swapped out
 
-document.getElementById('btn-close').addEventListener('click', () => window.battleLog.close())
+const UNDO_MS = 8000
+const pendingDeletes = new Map()   // entry date -> timeout id; the row is hidden until the timer commits the delete
+let matchCount = 0
+let barMode = null                 // null | 'undo' | 'confirm-clear'
 
-document.getElementById('btn-clear-all').addEventListener('click', async () => {
-  if (!confirm('Delete all battle log entries?')) return
-  await window.battleLog.clearAll()
+function closeWindow() {
+  flushPendingDeletes()
+  window.battleLog.close()
+}
+document.getElementById('btn-close').addEventListener('click', closeWindow)
+window.addEventListener('beforeunload', flushPendingDeletes)
+
+// ── Bottom action bar: "Match deleted · Undo" and the Clear all confirmation share one slot.
+const actionBar = document.getElementById('action-bar')
+function hideBar() {
+  barMode = null
+  actionBar.classList.add('hidden')
+  actionBar.innerHTML = ''
+}
+function showUndoBar() {
+  const n = pendingDeletes.size
+  if (!n) { hideBar(); return }
+  barMode = 'undo'
+  actionBar.innerHTML = `<span>${n === 1 ? 'Match deleted' : `${n} matches deleted`}</span>
+    <button class="ui-btn" data-bar="undo">Undo</button>`
+  actionBar.classList.remove('hidden')
+}
+function showClearConfirm() {
+  barMode = 'confirm-clear'
+  actionBar.innerHTML = `<span><b>Delete all ${matchCount} saved ${matchCount === 1 ? 'match' : 'matches'}?</b> Trends and habit tracking start over. This can't be undone.</span>
+    <button class="ui-btn danger" data-bar="clear">Delete all</button>
+    <button class="ui-btn" data-bar="cancel">Cancel</button>`
+  actionBar.classList.remove('hidden')
+  actionBar.querySelector('[data-bar="cancel"]').focus()
+}
+actionBar.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-bar]')
+  if (!b) return
+  if (b.dataset.bar === 'undo') {
+    for (const t of pendingDeletes.values()) clearTimeout(t)
+    pendingDeletes.clear()
+    hideBar()
+    renderMatches(latestPayload.battleLog, latestPayload.history)
+  } else if (b.dataset.bar === 'cancel') {
+    hideBar()
+    document.getElementById('btn-clear-all').focus()
+  } else if (b.dataset.bar === 'clear') {
+    for (const t of pendingDeletes.values()) clearTimeout(t)
+    pendingDeletes.clear()
+    hideBar()
+    await window.battleLog.clearAll()
+  }
+})
+
+function commitDelete(date) {
+  if (!pendingDeletes.has(date)) return
+  clearTimeout(pendingDeletes.get(date))
+  pendingDeletes.delete(date)
+  window.battleLog.deleteEntry(date)
+}
+function flushPendingDeletes() {
+  for (const date of [...pendingDeletes.keys()]) commitDelete(date)
+}
+function deleteWithUndo(date) {
+  if (!date || pendingDeletes.has(date)) return
+  pendingDeletes.set(date, setTimeout(() => {
+    commitDelete(date)
+    if (barMode === 'undo') showUndoBar()
+  }, UNDO_MS))
+  renderMatches(latestPayload.battleLog, latestPayload.history)
+  showUndoBar()
+  actionBar.querySelector('[data-bar="undo"]')?.focus()
+}
+
+document.getElementById('btn-clear-all').addEventListener('click', () => {
+  if (barMode === 'undo') flushPendingDeletes()
+  showClearConfirm()
 })
 
 function requestTrendsFit() {
@@ -23,18 +95,50 @@ function requestTrendsFit() {
 }
 document.fonts?.ready?.then(() => requestTrendsFit())
 
-function selectTab(tab) {
+function selectTab(tab, { focus = false } = {}) {
   activeTab = tab
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab))
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    const on = b.dataset.tab === tab
+    b.classList.toggle('active', on)
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+    if (on && focus) b.focus()
+  })
   document.getElementById('log-list').classList.toggle('hidden', activeTab !== 'matches')
   document.getElementById('trends-view').classList.toggle('hidden', activeTab !== 'trends')
+  updateClearAll()
+  if (barMode === 'confirm-clear' && activeTab !== 'matches') hideBar()
   if (activeTab === 'trends') requestTrendsFit()
 }
 document.getElementById('tab-bar').addEventListener('click', (e) => {
   const btn = e.target.closest('.tab-btn')
   if (btn) selectTab(btn.dataset.tab)
 })
+document.getElementById('tab-bar').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  e.preventDefault()
+  selectTab(activeTab === 'matches' ? 'trends' : 'matches', { focus: true })
+})
 window.battleLog.onTab?.((tab) => selectTab(tab))
+
+// Clear all only makes sense on the Matches list, and only when there is something to clear.
+function updateClearAll() {
+  document.getElementById('btn-clear-all').style.display = activeTab === 'matches' && matchCount > 0 ? '' : 'none'
+}
+
+// Keyboard: Esc cancels an open confirmation, otherwise closes. Ctrl+1 / Ctrl+2 switch tabs.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    if (barMode === 'confirm-clear') { hideBar(); document.getElementById('btn-clear-all').focus(); return }
+    closeWindow()
+    return
+  }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === '1' || e.key === '2')) {
+    e.preventDefault()
+    selectTab(e.key === '1' ? 'matches' : 'trends', { focus: true })
+  }
+})
 
 window.battleLog.onData((payload) => {
   latestPayload = payload || { battleLog: [], history: [], trends: null }
@@ -42,16 +146,18 @@ window.battleLog.onData((payload) => {
   renderTrends(latestPayload.trends)
 })
 
-// Use event delegation for delete buttons and expand clicks
-document.getElementById('log-list').addEventListener('click', async (e) => {
+// Event delegation: delete (with undo) and expand/collapse. The toggle is a real <button>, so Enter/Space work.
+document.getElementById('log-list').addEventListener('click', (e) => {
   const delBtn = e.target.closest('.btn-delete')
   if (delBtn) {
-    e.stopPropagation()
-    await window.battleLog.deleteEntry(delBtn.dataset.date)
+    deleteWithUndo(delBtn.dataset.date)
     return
   }
-  const entry = e.target.closest('.log-entry.has-analysis')
-  if (entry) entry.classList.toggle('expanded')
+  const toggle = e.target.closest('.entry-toggle')
+  if (!toggle) return
+  const entry = toggle.closest('.log-entry')
+  const open = entry.classList.toggle('expanded')
+  toggle.setAttribute('aria-expanded', String(open))
 })
 
 function escapeHtml(str) {
@@ -120,19 +226,23 @@ function mergeEntries(battleLog = [], history = []) {
 
 function renderMatches(battleLog = [], history = []) {
   const list = document.getElementById('log-list')
-  const merged = mergeEntries(battleLog, history)
-
-  document.getElementById('btn-clear-all').style.display = merged.length ? '' : 'none'
+  const merged = mergeEntries(battleLog, history).filter(e => !pendingDeletes.has(e.date))
+  matchCount = merged.length
+  updateClearAll()
 
   if (!merged.length) {
-    list.innerHTML = '<div id="empty-state">No games recorded yet.<br>Stats save automatically after each match.</div>'
+    list.innerHTML = `<div id="empty-state">${EMPTY_MATCHES}</div>`
     return
   }
 
-  list.innerHTML = merged.map(entryHTML).join('')
+  // Keep open rows open across re-renders (new data, undo).
+  const open = new Set([...list.querySelectorAll('.log-entry.expanded .btn-delete')].map(b => b.dataset.date))
+  list.innerHTML = merged.map(e => entryHTML(e, open.has(e.date))).join('')
 }
 
-function entryHTML(e) {
+const EMPTY_MATCHES = 'No games saved yet. Play a game with Rift SensAI running and it shows up here when the game ends.'
+
+function entryHTML(e, isOpen = false) {
   const result   = e.result === 'Win' ? 'win' : e.result === 'Lose' ? 'lose' : 'none'
   const badge    = e.result === 'Win' ? 'W'   : e.result === 'Lose' ? 'L'   : '?'
   const pos      = { TOP:'Top', JUNGLE:'JG', MIDDLE:'Mid', BOTTOM:'Bot', UTILITY:'Sup' }[e.position] ?? (e.position ?? '')
@@ -164,24 +274,32 @@ function entryHTML(e) {
       }).join('')}</div>`
     : ''
 
-  return `<div class="log-entry${expandable ? ' has-analysis' : ''}">
-    <div class="entry-summary">
-      <span class="result-badge ${result}">${badge}</span>
-      <span class="entry-champ">${escapeHtml(e.champion ?? '?')}</span>
-      ${hasResearch ? '<span class="entry-research" title="Matchup research loaded — coaching was grounded in live search">✦</span>' : ''}
+  const resultWord = e.result === 'Win' ? 'Win' : e.result === 'Lose' ? 'Loss' : 'No result'
+  const champName = escapeHtml(e.champion ?? 'Unknown champion')
+  const panelId = `entry-${String(e.date || Math.random()).replace(/[^a-zA-Z0-9]/g, '')}`
+  const cells = `
+      <span class="result-badge ${result}" aria-label="${resultWord}">${badge}</span>
+      <span class="entry-champ">${champName}</span>
+      ${hasResearch ? '<span class="entry-research" title="Matchup research loaded: coaching used a live search">✦<span class="sr-only"> matchup research used</span></span>' : ''}
       <span class="entry-pos">${escapeHtml(pos)}</span>
       <span class="entry-kda">${kda}</span>
       <span class="entry-stats">${stats}</span>
-      <span class="entry-date">${date}</span>
-      ${expandable ? '<span class="entry-chevron">▾</span>' : ''}
-      <button class="btn-delete" data-date="${escapeHtml(e.date)}" title="Delete entry">✕</button>
+      <span class="entry-date">${date}</span>`
+  const toggle = expandable
+    ? `<button class="entry-toggle" aria-expanded="${isOpen}" aria-controls="${panelId}">${cells}<span class="entry-chevron" aria-hidden="true">▾</span></button>`
+    : `<div class="entry-toggle static">${cells}</div>`
+
+  return `<div class="log-entry${expandable ? ' has-analysis' : ''}${isOpen ? ' expanded' : ''}">
+    <div class="entry-summary">
+      ${toggle}
+      <button class="btn-delete" data-date="${escapeHtml(e.date)}" aria-label="Delete ${champName} game from ${date}" title="Delete this game (you can undo)">✕</button>
     </div>
-    ${expandable ? `<div class="entry-analysis">${analysisBlock}${metaHtml}${deathsHtml}</div>` : ''}
+    ${expandable ? `<div class="entry-analysis" id="${panelId}">${analysisBlock}${metaHtml}${deathsHtml}</div>` : ''}
   </div>`
 }
 
 // Trends tab ("Box Score" design): the #1 leak as a headline, the rest ranked, then supporting data.
-// Colour rule: gold = it happened again last game, teal = last game was clean of it.
+// Colour rule: amber = it happened again last game, teal = last game was clean of it.
 const PORTRAIT_BASE = 'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons'
 const RANGES = [20, 50, 100, 'all']
 
@@ -191,13 +309,15 @@ function renderTrends(t) {
   const range = latestPayload.range ?? 20
   const champIds = latestPayload.champIds ?? {}
 
-  const rangeHtml = `<span class="v-range" role="tablist" aria-label="How many matches">
-    ${RANGES.map(r => `<button role="tab" data-range="${r}" class="${r === range ? 'on' : ''}" aria-selected="${r === range}">${r === 'all' ? 'All' : r}</button>`).join('')}
+  const rangeHtml = `<span class="v-range" role="group" aria-label="How many recent matches to include">
+    ${RANGES.map(r => `<button data-range="${r}" class="${r === range ? 'on' : ''}" aria-pressed="${r === range}"${r === 'all' ? ' aria-label="All saved matches"' : ` aria-label="Last ${r} matches"`}>${r === 'all' ? 'All' : r}</button>`).join('')}
   </span>`
 
   if (!t || !t.sampleSize) {
-    el.innerHTML = `<div class="v-board"><div class="v-head"><span class="v-rec">No matches yet</span>${rangeHtml}</div>
-      <p class="v-empty">Play a few matches and this board fills in: your top 5 leaks, how you die, and your champion pool.</p></div>`
+    // No range switch here: there is nothing to switch between yet.
+    el.innerHTML = `<div class="v-board"><div class="v-head"><span class="v-rec">No matches yet</span></div>
+      <p class="v-empty">Play a game with Rift SensAI running. After your first match this board shows your top 5 leaks, how you die, and your champion pool.</p></div>`
+    requestTrendsFit()
     return
   }
 
@@ -225,6 +345,7 @@ function renderTrends(t) {
           <div class="c-sub">${escapeHtml(l.sub)}</div>
           <div class="c-tip">${escapeHtml(l.tip)}</div>
           <div class="c-state">${state === 'ok' ? '✓ ' : state === 'again' ? '✕ ' : ''}${word}</div>
+          ${l.text ? `<span class="sr-only">${escapeHtml(l.text)}</span>` : ''}
         </div>`
       }).join('')}
     </div>` : `<div class="v-cards none"><div class="v-card ok"><div class="c-stat nar">0</div><div class="c-title">No recurring leaks</div><div class="c-tip">Nothing keeps showing up in your ${covered}. Keep it that way.</div></div></div>`
@@ -356,8 +477,11 @@ function renderChampionRecs(t, champIds) {
       const role = p.role ? `<span class="rec-role">${escapeHtml(p.role)}</span>` : ''
       const tag  = p.tag  ? `<div class="rec-tag">${escapeHtml(p.tag)}</div>` : ''
       const swappable = canRun && !recsLoading
-      return `<div class="v-rec-card${swappable ? ' swappable' : ''}"${swappable ? ` data-action="recs-swap" data-idx="${i}" data-champ="${escapeHtml(p.champion)}" title="Click to skip ${escapeHtml(p.champion)} for this session and swap in another pick"` : ''}>
-        <div class="rec-head">${pic}<div class="rec-meta"><div class="rec-top"><span class="nm">${escapeHtml(p.champion)}</span>${role}</div>${tag}</div>${swappable ? '<span class="rec-skip" aria-hidden="true">✕</span>' : ''}</div>
+      const skipBtn = swappable
+        ? `<button class="rec-skip" data-action="recs-swap" data-idx="${i}" data-champ="${escapeHtml(p.champion)}" aria-label="Skip ${escapeHtml(p.champion)} and suggest another pick" title="Skip ${escapeHtml(p.champion)} for this session and get another pick">Skip</button>`
+        : ''
+      return `<div class="v-rec-card">
+        <div class="rec-head">${pic}<div class="rec-meta"><div class="rec-top"><span class="nm">${escapeHtml(p.champion)}</span>${role}</div>${tag}</div>${skipBtn}</div>
         <div class="rec-why">${escapeHtml(p.reason)}</div>
       </div>`
     }).join('')}</div>`
@@ -368,10 +492,10 @@ function renderChampionRecs(t, champIds) {
       : ''
     const foot = isStale
       ? `Saved from ${recs.sampleSize} matches · Click Refresh to update.${resetLink}`
-      : `Click a pick to skip it for this session.${resetLink}`
+      : `Not for you? Skip a pick to get another one.${resetLink}`
     bodyHtml = `${readHtml}${cardsHtml}<div class="p-foot">${foot}</div>`
   } else if (!hasKey) {
-    bodyHtml = `<p class="v-empty">Add an API key in AI Setup to study your habits and recommend picks.</p>`
+    bodyHtml = `<p class="v-empty">Add a Gemini or Claude key (click AI on the bar) and the AI will study your habits and suggest picks.</p>`
   } else if ((t?.sampleSize ?? 0) < 3) {
     bodyHtml = `<p class="v-empty">Play at least 3 matches so AI can study your habits and suggest picks.</p>`
   } else {
@@ -388,7 +512,7 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
   const b = e.target.closest('.v-range button')
   if (b && !b.classList.contains('on')) {
     const r = b.dataset.range === 'all' ? 'all' : Number(b.dataset.range)
-    e.currentTarget.querySelectorAll('.v-range button').forEach(x => x.classList.toggle('on', x === b))
+    e.currentTarget.querySelectorAll('.v-range button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)) })
     await window.battleLog.setRange?.(r)   // main saves it and sends fresh trends for that range
     return
   }
@@ -400,7 +524,7 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
     return
   }
 
-  const swapCard = e.target.closest('.v-rec-card[data-action="recs-swap"]')
+  const swapCard = e.target.closest('.rec-skip[data-action="recs-swap"]')
   if (swapCard && !recsLoading) {
     const idx = Number(swapCard.dataset.idx)
     const champ = swapCard.dataset.champ
@@ -418,14 +542,15 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
       } else {
         if (typeof res?.skippedCount === 'number') latestPayload.skippedCount = res.skippedCount
         recsError = res?.error === 'parse-failed'
-          ? `Skipped ${champ}, but AI didn't return a clean replacement — click Refresh.`
-          : (res?.error || `Could not swap ${champ}.`)
+          ? `Skipped ${champ}, but the AI didn't send a clean replacement. Click Refresh.`
+          : friendlyAiError(res?.error)
       }
     } catch (err) {
       swappingSlots.delete(idx)
-      recsError = err?.message || `Could not swap ${champ}.`
+      recsError = friendlyAiError(err?.message)
     }
     renderTrends(latestPayload.trends)
+    document.querySelector(`#trends-view .rec-skip[data-idx="${idx}"]`)?.focus()
     return
   }
 
@@ -443,18 +568,27 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
       latestPayload.champIds = { ...(latestPayload.champIds || {}), ...(res.champIds || {}) }
       if (typeof res.skippedCount === 'number') latestPayload.skippedCount = res.skippedCount
     } else {
-      const code = res?.error
-      recsError = code === 'no-key' ? 'Add an API key in AI Setup first.'
-        : code === 'too-few-games' ? 'Play at least 3 matches first.'
-        : code === 'parse-failed' ? 'AI returned an unexpected reply — try Refresh.'
-        : (code || 'Could not load recommendations.')
+      recsError = friendlyAiError(res?.error)
     }
   } catch (err) {
     recsLoading = false
-    recsError = err?.message || 'Could not load recommendations.'
+    recsError = friendlyAiError(err?.message)
   }
   renderTrends(latestPayload.trends)
 })
+
+// Turn AI error codes and raw provider messages into a plain problem + what to do next.
+function friendlyAiError(code) {
+  const c = String(code || '').toLowerCase()
+  if (c === 'no-key') return 'No AI key yet. Click AI on the bar and paste a Gemini or Claude key.'
+  if (c === 'too-few-games') return 'Play at least 3 matches so the AI has something to study.'
+  if (c === 'parse-failed') return 'The AI sent an answer it couldn\'t read. Click Refresh to try again.'
+  if (c === 'invalid-swap') return 'That pick changed before it could be skipped. Click Refresh.'
+  if (/401|403|invalid.*key|api[ _-]?key|unauthori|permission/.test(c)) return 'Your AI key was rejected. Check it under AI on the bar, then click Refresh.'
+  if (/429|quota|rate|resource[ _-]?exhausted|overloaded|529/.test(c)) return 'The AI is busy or out of quota right now. Wait a minute, then click Refresh.'
+  if (/fetch|network|enotfound|econn|etimedout|timeout|offline|socket/.test(c)) return 'Couldn\'t reach the AI. Check your internet connection, then click Refresh.'
+  return 'Couldn\'t get picks from the AI. Click Refresh to try again.'
+}
 
 function fmtTime(s) {
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
