@@ -853,3 +853,18 @@ body {
 @media (max-width: 720px) {
   .entry-toggle { grid-template-columns: 24px minmax(70px, 1fr) 12px 30px 66px 0 minmax(0, 1.2fr) 44px 12px; }
 }
+
+/* ══ Typeset: one family (Archivo), 12px floor, readable analysis, numbers that line up ══ */
+.entry-summary, .entry-toggle { font-size: 14px; }
+.result-badge { font-family: var(--font-ui); font-size: 12px; font-weight: 800; letter-spacing: 0; padding: 2px 0; min-width: 24px; }
+.entry-champ { font-weight: 600; }
+.entry-pos { font-size: 13px; }
+.entry-kda { font-weight: 600; }
+.entry-stats { font-size: 13px; font-variant-numeric: tabular-nums; }
+.entry-date { font-size: 13px; color: var(--v-mute); }
+.entry-research, .entry-chevron { font-size: 12px; }
+.entry-ai-text { max-width: 72ch; text-wrap: pretty; }
+.entry-analysis { line-height: 1.6; }
+.c-tip, .rec-why, .fit-box span, .v-empty { text-wrap: pretty; }
+.c-title, .p-h { text-wrap: balance; }
+.n-v, .c-stat, .d-v, .v-cp .w, .v-tm .w, .v-rec b, .v-rec span { font-variant-numeric: tabular-nums; }
