@@ -237,7 +237,41 @@ function renderMatches(battleLog = [], history = []) {
 
   // Keep open rows open across re-renders (new data, undo).
   const open = new Set([...list.querySelectorAll('.log-entry.expanded .btn-delete')].map(b => b.dataset.date))
-  list.innerHTML = merged.map(e => entryHTML(e, open.has(e.date))).join('')
+  // Group by day ("Today · 3 games · 2W 1L") so a session reads as one block.
+  const groups = []
+  for (const e of merged) {
+    const key = dayKey(e.date)
+    const last = groups[groups.length - 1]
+    if (last && last.key === key) last.items.push(e)
+    else groups.push({ key, label: dayLabel(e.date), items: [e] })
+  }
+  list.innerHTML = groups.map(g => {
+    const w = g.items.filter(e => e.result === 'Win').length
+    const l = g.items.filter(e => e.result === 'Lose').length
+    const n = g.items.length
+    return `<div class="day-head" role="heading" aria-level="3"><b>${escapeHtml(g.label)}</b><span>${n} ${n === 1 ? 'game' : 'games'} · ${w}W ${l}L</span></div>`
+      + g.items.map(e => entryHTML(e, open.has(e.date))).join('')
+  }).join('')
+}
+
+function dayKey(iso) {
+  const d = new Date(iso)
+  return isNaN(d) ? 'unknown' : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+function dayLabel(iso) {
+  const d = new Date(iso)
+  if (isNaN(d)) return 'Unknown date'
+  const today = new Date()
+  const yest = new Date(today); yest.setDate(today.getDate() - 1)
+  if (dayKey(d) === dayKey(today)) return 'Today'
+  if (dayKey(d) === dayKey(yest)) return 'Yesterday'
+  const opts = { weekday: 'short', month: 'short', day: 'numeric' }
+  if (d.getFullYear() !== today.getFullYear()) opts.year = 'numeric'
+  return d.toLocaleDateString(undefined, opts)
+}
+function fmtClock(iso) {
+  const d = new Date(iso)
+  return isNaN(d) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 const EMPTY_MATCHES = 'No games saved yet. Play a game with Rift SensAI running and it shows up here when the game ends.'
@@ -262,15 +296,15 @@ function entryHTML(e, isOpen = false) {
     : ''
 
   const metaParts = []
-  if (e.earlyCspm && e.lateCspm) metaParts.push(`CS/m: 0–15m ${e.earlyCspm} → 15m+ ${e.lateCspm}`)
-  if (e.avgGoldOnDeath != null)  metaParts.push(`Avg gold on death: ${e.avgGoldOnDeath}g`)
+  if (e.earlyCspm && e.lateCspm) metaParts.push(`CS/min: ${e.earlyCspm} before 15 min → ${e.lateCspm} after`)
+  if (e.avgGoldOnDeath != null)  metaParts.push(`Unspent gold when you died: ${e.avgGoldOnDeath}g on average`)
   const metaHtml = metaParts.length ? `<div class="entry-meta">${metaParts.join(' · ')}</div>` : ''
 
   const deathsHtml = dLog.length
     ? `<div class="entry-deaths">Deaths: ${dLog.map(d => {
-        const g = typeof d.pocketGold === 'number' ? ` ${d.pocketGold}g` : ''
+        const g = typeof d.pocketGold === 'number' ? ` · ${d.pocketGold}g unspent` : ''
         const t = d.tag ? ` · ${escapeHtml(d.tag)}` : ''
-        return `<span class="death-chip">${fmtTime(d.time ?? 0)} ${escapeHtml(d.killer || '?')}${g}${t}</span>`
+        return `<span class="death-chip">${fmtTime(d.time ?? 0)} by ${escapeHtml(d.killer || 'unknown')}${g}${t}</span>`
       }).join('')}</div>`
     : ''
 
@@ -296,7 +330,7 @@ function entryHTML(e, isOpen = false) {
       <span class="entry-kda">${kda}</span>
       <span class="entry-stats">${stats}</span>
       ${leakCell}
-      <span class="entry-date">${date}</span>`
+      <span class="entry-date">${fmtClock(e.date)}</span>`
   const toggle = expandable
     ? `<button class="entry-toggle" aria-expanded="${isOpen}" aria-controls="${panelId}">${cells}<span class="entry-chevron" aria-hidden="true">▾</span></button>`
     : `<div class="entry-toggle static">${cells}<span class="entry-chevron"></span></div>`
@@ -395,12 +429,12 @@ function renderTrends(t) {
   const keys = new Set(leaks.map(l => l.key))
   const sb = t.sessionBreakdown
   const nums = []
-  if (!keys.has('pocket_gold') && t.avgGoldOnDeath != null) nums.push([`${t.avgGoldOnDeath.toLocaleString('en-US')}g`, 'Gold on death', `${t.highGoldDeaths} deaths at 1,200g+`])
-  if (!keys.has('cs_dropoff') && t.avgEarlyCspm != null && t.avgLateCspm != null) nums.push([`${t.avgEarlyCspm}→${t.avgLateCspm}`, 'CS/min', 'before / after 15 min'])
-  if (!keys.has('long_sessions') && sb?.block1to3?.wr != null && sb?.block4Plus?.wr != null) nums.push([`${sb.block1to3.wr}→${sb.block4Plus.wr}%`, 'Session win rate', 'games 1–3 / game 4+'])
-  if (!keys.has('pre_obj_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.preObjDeaths), 'Pre-objective deaths', 'in the 60s before a spawn'])
+  if (!keys.has('pocket_gold') && t.avgGoldOnDeath != null) nums.push([`${t.avgGoldOnDeath.toLocaleString('en-US')}g`, 'Unspent gold when you die', `average · ${t.highGoldDeaths} deaths holding 1,200g+`])
+  if (!keys.has('cs_dropoff') && t.avgEarlyCspm != null && t.avgLateCspm != null) nums.push([`${t.avgEarlyCspm} → ${t.avgLateCspm}`, 'CS/min', 'before / after 15 min'])
+  if (!keys.has('long_sessions') && sb?.block1to3?.wr != null && sb?.block4Plus?.wr != null) nums.push([`${sb.block1to3.wr}% → ${sb.block4Plus.wr}%`, 'Session win rate', 'games 1–3 / game 4 on'])
+  if (!keys.has('pre_obj_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.preObjDeaths), 'Pre-objective deaths', 'within 60s of a Dragon or Baron spawn'])
   if (!keys.has('early_deaths') && t.srGamesWithTelemetry > 0) nums.push([String(t.totalEarlyDeaths), 'Deaths before 4:00', `in ${t.earlyDeathGames} of ${t.srGamesWithTelemetry} games`])
-  if (!keys.has('late_night') && sb?.daytime?.wr != null) nums.push([`${sb.daytime.wr}%`, 'Daytime win rate', sb.lateNight.games ? `${sb.lateNight.wr}% after 11 PM` : 'no late-night games'])
+  if (!keys.has('late_night') && sb?.daytime?.wr != null && sb.lateNight.games) nums.push([`${sb.daytime.wr}% → ${sb.lateNight.wr}%`, 'Daytime vs late night', 'win rate, after 11 PM'])
   const numCells = nums.slice(0, 4)
   const numsHtml = numCells.length ? `<div class="v-nums" style="grid-template-columns: repeat(${numCells.length}, minmax(0, 1fr))">${numCells.map(([v, k, s]) =>
     `<div><div class="n-v nar">${escapeHtml(v)}</div><div class="n-k">${escapeHtml(k)}</div><div class="n-s">${escapeHtml(s)}</div></div>`).join('')}</div>` : ''
@@ -441,15 +475,15 @@ function renderTrends(t) {
 
   const hard = (t.hardMatchups ?? []).slice(0, 3)
   const toughHtml = `<div class="v-panel v-tough">
-    <div class="p-h">Tough matchups <span>ban radar</span></div>
+    <div class="p-h">Tough matchups <span>ban radar: enemies you lose to and die to most</span></div>
     ${hard.length ? hard.map(m => {
       const id = champIds[m.champion]
       const pic = id ? `<img src="${PORTRAIT_BASE}/${id}.png" alt="">` : `<span class="ph">${escapeHtml(String(m.champion).slice(0, 1))}</span>`
       const dec = m.wins + m.losses
       const wr = dec > 0 ? Math.round((m.wins / dec) * 100) : null
-      const deathsStr = m.deathsTo > 0 ? ` · ${m.deathsTo} ${m.deathsTo === 1 ? 'death' : 'deaths'}` : ''
+      const deathsStr = m.deathsTo > 0 ? ` · ${m.deathsTo} ${m.deathsTo === 1 ? 'death' : 'deaths'} to them` : ''
       const wrCls = wr != null && wr <= 35 ? 'bad' : 'warn'
-      return `<div class="v-tm">${pic}<div class="cp-mid"><div class="nm">${escapeHtml(m.champion)}</div><div class="g">${m.wins}W–${m.losses}L${deathsStr}</div></div>
+      return `<div class="v-tm">${pic}<div class="cp-mid"><div class="nm">${escapeHtml(m.champion)}</div><div class="g">${m.wins}W–${m.losses}L against${deathsStr}</div></div>
         <div class="w nar ${wrCls}">${wr != null ? wr + '%' : '—'}</div></div>`
     }).join('') : `<p class="v-empty">No repeat problem enemies in ${covered}.</p>`}
   </div>`
@@ -462,10 +496,12 @@ function renderTrends(t) {
       const thin = c.games < 3
       const wrCls = thin ? 'thin' : c.wr >= 55 ? 'good' : c.wr != null && c.wr < 45 ? 'bad' : ''
       const extra = c.undecided > 0 ? ` · ${c.undecided} no result` : ''
-      return `<div class="v-cp">${pic}<div class="cp-mid"><div class="nm">${escapeHtml(c.champion)}</div><div class="g">${c.wins}W–${c.losses}L${extra} · ${c.avgK}/${c.avgD}/${c.avgA}</div></div>
-        <div class="w nar ${wrCls}">${c.wr != null ? c.wr + '%' : '—'}</div></div>`
+      // Under 3 games a win rate is noise (1–0 reads as 100%), so show the game count instead.
+      const wrText = thin ? `${c.games} ${c.games === 1 ? 'game' : 'games'}` : c.wr != null ? c.wr + '%' : '—'
+      return `<div class="v-cp">${pic}<div class="cp-mid"><div class="nm">${escapeHtml(c.champion)}</div><div class="g">${c.wins}W–${c.losses}L${extra} · avg ${c.avgK}/${c.avgD}/${c.avgA}</div></div>
+        <div class="w ${thin ? '' : 'nar '}${wrCls}">${wrText}</div></div>`
     }).join('') || '<p class="v-empty">No games yet.</p>'}
-    <div class="p-foot">Grey = fewer than 3 games.</div></div>`
+    <div class="p-foot">Win rates show once you've played a champion 3 times.</div></div>`
 
   // ── AI Recommended picks (full-width bottom band)
   const recsHtml = renderChampionRecs(t, champIds)
@@ -557,6 +593,14 @@ document.getElementById('trends-view').addEventListener('click', async (e) => {
   if (b && !b.classList.contains('on')) {
     const r = b.dataset.range === 'all' ? 'all' : Number(b.dataset.range)
     e.currentTarget.querySelectorAll('.v-range button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)) })
+    // Until the new numbers arrive, dim the board so it never shows 20-game data under a "100" label.
+    const board = e.currentTarget.querySelector('.v-board')
+    if (board) {
+      board.classList.add('loading')
+      board.setAttribute('aria-busy', 'true')
+      const em = board.querySelector('.v-rec em')
+      if (em) em.textContent = r === 'all' ? 'Loading all saved matches…' : `Loading last ${r} matches…`
+    }
     await window.battleLog.setRange?.(r)   // main saves it and sends fresh trends for that range
     return
   }

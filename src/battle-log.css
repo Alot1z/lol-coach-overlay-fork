@@ -834,3 +834,22 @@ body {
 .entry-chevron { color: var(--v-mute); }
 .entry-research { color: var(--v-mute); text-shadow: none; }
 .v-drillbar b { color: var(--v-ink); }
+
+/* Clarify: small samples show a game count, not a win rate */
+.v-board .v-cp .w.thin { font-size: 13px; font-weight: 600; color: var(--v-faint); white-space: nowrap; }
+
+/* Matches grouped by day */
+.day-head {
+  display: flex; align-items: baseline; gap: 10px; padding: 14px 16px 6px;
+  font-family: var(--font-ui); border-bottom: 1px solid var(--v-rule);
+}
+.day-head:first-child { padding-top: 8px; }
+.day-head b { font-size: 14px; font-weight: 700; color: var(--v-ink); }
+.day-head span { font-size: 13px; color: var(--v-mute); font-variant-numeric: tabular-nums; }
+.entry-toggle { grid-template-columns: 24px minmax(70px, 1.2fr) 12px 30px 66px minmax(0, 1.3fr) minmax(0, 1.3fr) 44px 12px; }
+
+/* Range switch: dim the board until the new range's numbers arrive */
+.v-board.loading > :not(.v-head) { opacity: 0.4; transition: opacity 0.15s; pointer-events: none; }
+@media (max-width: 720px) {
+  .entry-toggle { grid-template-columns: 24px minmax(70px, 1fr) 12px 30px 66px 0 minmax(0, 1.2fr) 44px 12px; }
+}

@@ -242,14 +242,14 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
   if (preObjDeaths >= 3 && srGamesWithTelemetry >= 2) {
     const perGame = preObjDeaths / srGamesWithTelemetry
     add(perGame >= 1.5 ? 'high' : 'med', Math.round(perGame * 30), 'PRE-OBJECTIVE DEATHS', String(preObjDeaths),
-      'in the 60s before a spawn', 'No face-checks before Dragon/Baron.',
-      `${preObjDeaths} deaths in the 60s before an objective spawn — avoid face-checking or overextending right before Dragon/Baron.`,
+      'deaths within 60s of a Dragon or Baron spawn', 'No face-checks before Dragon/Baron.',
+      `${preObjDeaths} deaths within 60s before an objective spawn — avoid face-checking or overextending right before Dragon/Baron.`,
       srOnly(g => (g.preObjDeaths != null ? g.preObjDeaths > 0 : deathsOf(g).length ? deathsOf(g).some(x => !!x.nearObj) : ((g.deaths ?? 1) === 0 ? false : null))))
   }
   const avgDeaths = srGames >= 3 ? +(srDeaths / srGames).toFixed(1) : null
   if (avgDeaths !== null && avgDeaths >= 6) {
     add(avgDeaths >= 8 ? 'high' : 'med', Math.round(avgDeaths * 8), 'DEATHS PER GAME', String(avgDeaths),
-      `across ${srGames} SR games`, 'Aim for 5 or fewer: pick fights.',
+      `deaths a game, across ${srGames} SR games`, 'Aim for 5 or fewer: pick fights.',
       `Averaging ${avgDeaths} deaths per SR game over ${srGames} games — aim for 5 or fewer by picking fights more carefully.`,
       srOnly(g => (g.deaths == null ? null : g.deaths >= 6)))
   }
@@ -412,7 +412,7 @@ function selectActiveHabitDrillFromTrends(t) {
     return {
       id: 'pre_obj_deaths',
       title: '0 deaths near objectives',
-      detail: `${t.preObjDeaths} deaths in the 60s before spawns — avoid face-checking before Dragon/Baron`,
+      detail: `${t.preObjDeaths} deaths within 60s before spawns — avoid face-checking before Dragon/Baron`,
     }
   }
   return {
@@ -470,7 +470,7 @@ function evaluateHabitDrill(drill, matchData) {
       id: drill.id,
       title: drill.title,
       status: pod === 0 ? 'pass' : 'fail',
-      actualText: pod === 0 ? '0 pre-objective deaths' : `${pod} death${pod > 1 ? 's' : ''} in the 60s before an objective`,
+      actualText: pod === 0 ? '0 pre-objective deaths' : `${pod} death${pod > 1 ? 's' : ''} within 60s before an objective`,
     }
   }
   const deaths = matchData.deaths ?? 0
