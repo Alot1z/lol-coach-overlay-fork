@@ -1,3 +1,44 @@
+## Rift SensAI v3.6 - Honest Trends, Undo & Keyboard Control
+
+A full pass on the Battle Log window. Trends now tells you the truth about your games, Matches is easier to read, nothing can be deleted by accident, and the whole window works from the keyboard.
+
+#### Trends tells the truth
+- **Your drill is your #1 problem.** The drill is now the highest-ranked leak that happened again (or, if none did, the highest-ranked one that has a drill). It used to come from a fixed priority list, so the board could lead with your #5 leak while #1–4 sat beside it. Cards always run 1 to 5 in rank order, and the drill card is the wide one. The in-game bar's **Next drill** and the Post-Game check use the same drill.
+- **"Last game" means your last game.** Some checks skip games (CS drop-off ignores Jungle, Support and ARAM; late night only counts games after 11 PM). When the game that decided a card isn't your newest match, the card names it instead: "Clean on Corki, Dec 11".
+- **No praise without data.** Under 3 games the board shows "Leaks show up after 3 games (1 so far)" instead of a teal "No recurring leaks".
+- **Every number says what it counts:** "3.3 a game", "55% of deaths", "6 → 4.8 CS/min", "5/20 games". Pre-objective deaths are shown per game now, with the total on the line below.
+- **Small samples stay honest.** Champions played fewer than 3 times show "2 games" instead of 100% or 0%. Session and late-night win-rate splits only appear with 3+ games on each side.
+- **Colors mean one thing.** Amber only means "happened again", teal only means "done right". A clean card's number (a count of misses) is drawn in white; only its ✓ line is teal.
+- **The range switch can't hang.** The board and record dim while `50` / `100` / `All` load. If nothing comes back within 8 seconds, it returns to the previous range and says so.
+- **Clearer labels.** Tough matchups explains its ranking ("enemies you lose to and die to most"), and a top death cause that's already a leak card points at it ("leak 3") instead of repeating it.
+
+#### Matches is easier to read
+- **Grouped by day:** "Today · 2 games · 1W 1L". Rows show just the time.
+- **Leaks per game:** each row shows which of your top leaks it repeated or kept clean ("✕ 2 again · ✓ 2 clean"), and opening it lists them. A divider marks where those marks stop ("Leak marks cover your last 20 matches").
+- **Readable death chips:** "9:54 by Camille · 1438g unspent · Greedy".
+- **Cleaner rows:** ARAM games show "ARAM" instead of a raw "NONE"; the ✦ research column is gone (an opened game says "Coaching used live matchup research"); delete is a trash icon.
+
+#### Nothing gets deleted by accident
+- **Undo:** deleting a match shows "Akshan game (12/10 22:45) deleted · Undo" for 8 seconds, with a line that drains. Hovering the bar pauses it.
+- **Clear all asks first:** it says how many matches will go and that Trends and habit tracking start over, with Cancel focused. It only shows on the Matches tab.
+
+#### Keyboard and screen readers
+- Rows open with `Enter` / `Space`, and `Tab` reaches each row's delete button.
+- `Esc` steps back one thing at a time: the Clear all question, then the open row, then the undo bar, and only then closes the window.
+- `Ctrl+1` / `Ctrl+2` switch tabs; arrow keys move between tabs.
+- Real headings and labels throughout. Win/loss badges read "Win" / "Loss", and focus returns to the restored row after Undo.
+
+#### AI Recommended picks
+- Each pick has a **Skip** button (it used to be the whole card). A failed skip shows inside that pick: "Couldn't skip Lux. The AI didn't answer. Try Skip again."
+- Plain error messages for a missing or rejected key, quota limits and network problems. Old errors clear when new games arrive.
+
+#### Look and type
+- One font (Archivo), nothing smaller than 12px, AI reviews wrapped at a readable width, and numbers that line up in columns. Faint text is brighter (5:1 contrast).
+- Removed the old gold glow and about 250 lines of unused styles.
+
+#### Overlay bar
+- **Next drill** no longer slides under the menu. On a narrow bar the "Waiting for a match" line shortens instead.
+
 ## Rift SensAI v3.5 - Box Score Redesign, Champion Playbooks & AI Pool Coach
 
 A major overhaul of every window, a redesigned Trends board with AI-recommended champion picks, and patch-aware champion playbooks that teach you the champion you're playing.
