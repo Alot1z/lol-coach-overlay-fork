@@ -323,7 +323,7 @@ function entryHTML(e, isOpen = false) {
   const champName = escapeHtml(e.champion ?? 'Unknown champion')
   const panelId = `entry-${String(e.date || Math.random()).replace(/[^a-zA-Z0-9]/g, '')}`
   const cells = `
-      <span class="result-badge ${result}" aria-label="${resultWord}">${badge}</span>
+      <span class="result-badge ${result}"><span aria-hidden="true">${badge}</span><span class="sr-only">${resultWord}</span></span>
       <span class="entry-champ">${champName}</span>
       <span class="entry-research"${hasResearch ? ' title="Matchup research loaded: coaching used a live search">✦<span class="sr-only"> matchup research used</span>' : '>'}</span>
       <span class="entry-pos">${escapeHtml(pos)}</span>
