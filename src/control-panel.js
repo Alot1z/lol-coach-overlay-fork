@@ -1,6 +1,7 @@
 const ttsBtnEl   = document.getElementById('tts-btn')
 const chimeBtnEl = document.getElementById('chime-btn')
 const quietBtnEl = document.getElementById('quiet-btn')
+const loudBtnEl  = document.getElementById('loud-btn')
 
 // ── Init state ────────────────────────────────────────────────────────────────
 async function init() {
@@ -8,7 +9,7 @@ async function init() {
   applyState(state)
 }
 
-function applyState({ ttsMuted, minimapChime, quietClimbMode }) {
+function applyState({ ttsMuted, minimapChime, quietClimbMode, loudCoach }) {
   if (ttsMuted) {
     ttsBtnEl.textContent = '🔇 SOUND OFF'
     ttsBtnEl.classList.add('muted')
@@ -23,6 +24,10 @@ function applyState({ ttsMuted, minimapChime, quietClimbMode }) {
   if (quietBtnEl) {
     quietBtnEl.textContent = quietClimbMode ? '🎯 QUIET CLIMB: ON' : '🎯 QUIET CLIMB: OFF'
     quietBtnEl.classList.toggle('active', !!quietClimbMode)
+  }
+  if (loudBtnEl) {
+    loudBtnEl.textContent = loudCoach ? '📣 LOUD COACH: ON' : '📣 LOUD COACH: OFF'
+    loudBtnEl.classList.toggle('active', !!loudCoach)
   }
 }
 
@@ -39,6 +44,11 @@ chimeBtnEl.addEventListener('click', async () => {
 })
 quietBtnEl.addEventListener('click', async () => {
   const state = await window.ctrl.toggleQuietClimb()
+  applyState(state)
+})
+
+loudBtnEl?.addEventListener('click', async () => {
+  const state = await window.ctrl.toggleLoudCoach()
   applyState(state)
 })
 

@@ -43,6 +43,7 @@
       "main.js",
       "preload.js",
       "notif-preload.js",
+      "callout-preload.js",
       "champ-select-preload.js",
       "post-game-preload.js",
       "battle-log-preload.js",

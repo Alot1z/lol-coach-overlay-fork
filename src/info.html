@@ -49,6 +49,13 @@
       </div>
       <div class="mode-row">
         <div class="mode-info">
+          <span class="mode-name">Loud coach</span>
+          <span class="mode-desc">Big on-screen callouts, spoken: Dragon/Baron in 60, fight check on respawn, side waves, champion warnings</span>
+        </div>
+        <button id="toggle-loud" class="ui-toggle mode-toggle">OFF</button>
+      </div>
+      <div class="mode-row">
+        <div class="mode-info">
           <span class="mode-name">Learning mode</span>
           <span class="mode-desc" id="learning-desc">Tips that explain why, plus a goal per game. Auto = champions you've played under 3 times</span>
         </div>
@@ -105,6 +112,20 @@
       <div class="mode-row">
         <select id="voice-select" class="voice-select"></select>
         <button id="voice-test" class="mode-test" title="Preview voice">▶</button>
+      </div>
+      <div class="mode-row">
+        <div class="mode-info">
+          <span class="mode-name">Coach language</span>
+          <span class="mode-desc">What the AI coach writes and says. Timers and alerts stay in English</span>
+        </div>
+        <select id="lang-select" class="voice-select lang-select"></select>
+      </div>
+      <div class="mode-row" id="lang-voice-row" hidden>
+        <select id="lang-voice-select" class="voice-select"></select>
+        <button id="lang-voice-test" class="mode-test" title="Preview the coach-language voice">▶</button>
+      </div>
+      <div class="mode-row" id="lang-voice-missing" hidden>
+        <span class="mode-desc" id="lang-voice-missing-text"></span>
       </div>
       <div class="mode-row slider-row"><span class="mode-name">Speed</span><input id="voice-rate" type="range" min="0.7" max="1.6" step="0.05"><span id="voice-rate-v" class="mode-desc"></span></div>
       <div class="mode-row slider-row"><span class="mode-name">Volume</span><input id="voice-vol" type="range" min="0.2" max="1" step="0.05"><span id="voice-vol-v" class="mode-desc"></span></div>

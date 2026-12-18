@@ -22,7 +22,8 @@ window.lolCoach.onPreviewOpacity?.((v) => applyOpacity(v))   // live while dragg
 // ── TTS / Voice system ───────────────────────────────────────────────────────
 let ttsMuted = false
 let bestVoice = null
-let voicePrefs = { name: '', rate: 1.06, volume: 0.95 }
+let voicePrefs = { name: '', langName: '', rate: 1.06, volume: 0.95 }
+let coachLang = 'en'   // language the AI coach writes in (Settings → Coach language)
 let repickVoice = () => {}
 
 function initVoice() {
@@ -61,8 +62,22 @@ function sanitizeForTTS(text) {
 }
 
 let currentSpeechUrgent = false
-function speak(text, urgent = false) {
+// The installed voice for the coach language: the one picked in Settings if it matches, else the first one found.
+function coachLangVoice() {
+  const voices = window.speechSynthesis.getVoices()
+  const match = (v) => v.lang.toLowerCase().replace('_', '-').startsWith(coachLang)
+  return voices.find(v => v.name === voicePrefs.langName && match(v)) ||
+         voices.find(v => v.localService && match(v)) || voices.find(match) || null
+}
+
+// ai: the text came from the AI coach, so it is in the coach language (fixed alerts are English).
+function speak(text, urgent = false, { ai = false } = {}) {
   if (ttsMuted || !window.speechSynthesis) return
+  let voice = bestVoice
+  if (ai && coachLang !== 'en') {
+    voice = coachLangVoice()
+    if (!voice) return   // no voice installed for this language: show the text, don't read it in an English voice
+  }
   if (urgent) {
     window.speechSynthesis.cancel()
   } else if (window.speechSynthesis.speaking) {
@@ -72,7 +87,8 @@ function speak(text, urgent = false) {
     window.speechSynthesis.cancel()
   }
   const utt   = new SpeechSynthesisUtterance(sanitizeForTTS(text))
-  utt.voice   = bestVoice
+  utt.voice   = voice
+  if (voice?.lang) utt.lang = voice.lang
   utt.rate    = voicePrefs.rate
   utt.pitch   = 1.0
   utt.volume  = voicePrefs.volume
@@ -262,9 +278,11 @@ function applyBarPrefs(p) {
   if (typeof p.ttsMuted === 'boolean' && p.ttsMuted !== ttsMuted) setTTSMuted(p.ttsMuted, false)   // saved mute state from main
   overlayPrefs.minimapChime = !!p.minimapChime
   overlayPrefs.quietClimbMode = !!p.quietClimbMode
+  overlayPrefs.loudCoach = !!p.loudCoach
   overlayPrefs.clickThrough = p.clickThrough !== false
   overlayPrefs.autoHideMenu = p.autoHideMenu !== false
   if (p.voice) { voicePrefs = { ...voicePrefs, ...p.voice }; repickVoice() }
+  if (typeof p.coachLanguage === 'string') coachLang = p.coachLanguage
   if (Number.isFinite(p.barOpacity)) applyOpacity(p.barOpacity)
   else window.lolCoach.setBarOpacity?.(opacityValue)
   overlayPrefs.barParts = { jg: true, cs: true, drake: true, coach: true, ...(p.barParts || {}) }
@@ -451,6 +469,8 @@ function freshState() {
     activeDrill: currentActiveDrill,
     lastMinimapChimeAt: 90,
     shownHints: new Set(),
+    // Loud Coach (big callouts): what's been called, and what the side-wave check needs
+    loud: { fired: new Set(), wasDead: false, aliveSince: 0, lastFightAt: -999, lastFarmAt: -999, lastAt: -999, csSamples: [] },
     // Champion intel (playbook + scouting cards) and what the playbook goal needs measured
     intel: null,
     intelCheckedAt: -999,
@@ -683,6 +703,7 @@ window.lolCoach.onGameData((data) => {
     checkTimeline(gameData.gameTime)
     checkRespawnAlerts(gameData.gameTime)
     checkActiveBuffTimers(gameData.gameTime)
+    if (overlayPrefs.loudCoach) checkLoudCoach(gameData.gameTime, me, cs)   // before the small gold alert, which it replaces
     checkObjectiveRecallWindow(gameData.gameTime, state.currentGold, me)
     checkWaveHints(gameData.gameTime)
     updateJungler(gameData.gameTime, allPlayers, me?.team)
@@ -1647,7 +1668,7 @@ async function requestGamePlan() {
       state.aiMessageAt  = state.gameTime  // lock bar for 15s
       state.gamePlanShowing = true
       window.lolCoach.showCenterNotif(`✦ ${advice}`, 'gameplan')
-      speak(advice, false)
+      speak(advice, false, { ai: true })
       state.lastAICallAt = -999
     }
   } catch {}
@@ -1810,7 +1831,7 @@ async function requestAICoaching(trigger) {
       focusText.style.color = '#7ee8f5'
       state.aiMessageAt = state.gameTime  // lock bar for 15s
       window.lolCoach.showCenterNotif(`✦ ${advice}`, 'ai')
-      speak(advice, false)
+      speak(advice, false, { ai: true })
     }
   } catch {}
 }
@@ -2030,6 +2051,75 @@ function checkActiveBuffTimers(gameTime) {
 }
 
 // ── Objective recall window & pocket gold alert ───────────────────────────────
+// ── Loud Coach: spoken + full-screen callouts (Settings → Loud coach) ─────────
+// Decisions live in services/loudCoach.js; this only feeds them live state and plays the result.
+function loudCallout(c) {
+  if (!c) return
+  state.loud.lastAt = state.gameTime
+  speak(c.say, true)
+  window.lolCoach.showCallout?.({ kind: c.kind, color: c.color, kicker: c.kicker, title: c.title, steps: c.steps, duration: c.duration })
+  setFocus(`📣 ${c.title}`, true, c.color, true)
+  state.alertLogFull.push({ msg: `📣 ${c.title}`, cat: 'loud', pri: 'urgent', time: state.gameTime })
+}
+
+function checkLoudCoach(gameTime, me, cs) {
+  const L = window.LoudCoach, s = state.loud
+  if (!L || !me) return
+  const isDead = !!me.isDead
+
+  // Side-wave samples: only while alive, trimmed to the last ~2.5 minutes
+  if (isDead) s.csSamples = []
+  else {
+    if (s.wasDead || !s.aliveSince) s.aliveSince = gameTime
+    const last = s.csSamples[s.csSamples.length - 1]
+    if (!last || gameTime - last.t >= 5) s.csSamples.push({ t: gameTime, cs })
+    while (s.csSamples.length && s.csSamples[0].t < gameTime - 150) s.csSamples.shift()
+  }
+
+  // 1. Objective call (highest priority: fires even right after another callout)
+  if (!isDead) {
+    const obj = L.dueObjectiveCall({
+      gameTime, nextDragonSpawn: state.nextDragonSpawn, nextDragonIsElder: state.nextDragonIsElder,
+      nextBaronSpawn: state.nextBaronSpawn, gold: state.currentGold, fired: s.fired,
+    })
+    if (obj) {
+      s.fired.add(obj.key)
+      if (obj.holdingGold) state.pocketGoldAlerted.add(obj.key)   // same key as the small gold alert: don't say it twice
+      loudCallout(obj)
+      s.wasDead = isDead
+      return
+    }
+  }
+
+  // 2. Fight check on respawn
+  const fight = L.dueFightCheck({ gameTime, wasDead: s.wasDead, isDead, lastAt: s.lastFightAt })
+  s.wasDead = isDead
+  if (fight && gameTime - s.lastAt >= 6) {
+    s.lastFightAt = gameTime
+    loudCallout(fight)
+    return
+  }
+
+  // 3. Side wave when farming has stalled
+  if (gameTime - s.lastAt < 20) return
+  const spawns = [state.nextDragonSpawn, state.nextBaronSpawn].map(t => t - gameTime).filter(x => x >= 0)
+  const farm = L.dueSideWave({
+    gameTime, position: state.myPosition, samples: s.csSamples, aliveSince: s.aliveSince,
+    lastAt: s.lastFarmAt, nextObjectiveIn: spawns.length ? Math.min(...spawns) : Infinity,
+  })
+  if (farm) {
+    s.lastFarmAt = gameTime
+    loudCallout(farm)
+  }
+}
+
+// 4. Champ-select warning, decided in main from your match history
+window.lolCoach.onLoudChampWarning?.((c) => {
+  if (!overlayPrefs.loudCoach || !c) return
+  speak(c.say, true)
+  window.lolCoach.showCallout?.(c)
+})
+
 function checkObjectiveRecallWindow(gameTime, currentGold, me) {
   if (!me || me.isDead) return
 

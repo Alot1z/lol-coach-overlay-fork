@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('lolCoach', {
   getMatchupBrief:  (prompt) => ipcRenderer.invoke('ai-matchup-brief', prompt),
   showCenterNotif:    (msg, pri) => ipcRenderer.send('show-center-notif', { msg, pri }),
   dismissCenterNotif:  ()        => ipcRenderer.send('dismiss-center-notif'),
+  showCallout:         (c)      => ipcRenderer.send('show-callout', c),
+  onLoudChampWarning:  (cb)     => ipcRenderer.on('loud-champ-warning', (_, c) => cb(c)),
   saveGameResult:      (data)   => ipcRenderer.invoke('save-game-result', data),
   loadSessionHistory:  ()       => ipcRenderer.invoke('load-session-history'),
   getSessionGuard:     ()       => ipcRenderer.invoke('get-session-guard'),

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;">
+  <title>Loud Coach</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="callout.css">
+</head>
+<body>
+  <!-- Screen-edge glow: the part you notice from the corner of your eye -->
+  <div id="edge"></div>
+  <!-- The card: what to do, in at most three steps -->
+  <div id="card" role="alert" aria-live="assertive">
+    <div id="kicker"></div>
+    <div id="title"></div>
+    <div id="steps"></div>
+    <div id="timer"><div id="timer-fill"></div></div>
+  </div>
+  <script src="callout.js"></script>
+</body>
+</html>

@@ -49,10 +49,12 @@ const applyPrefsBase = applyPrefs
 applyPrefs = function (prefs) {
   applyPrefsBase(prefs)
   if (!prefs) return
+  setToggle('toggle-loud', !!prefs.loudCoach)
   setToggle('toggle-clickthrough', prefs.clickThrough !== false)
   setToggle('toggle-autohide', prefs.autoHideMenu !== false)
   for (const n of ['full', 'minimal', 'voice']) $('preset-' + n)?.classList.toggle('active', prefs.barPreset === n)
   if (prefs.voice) syncVoiceUI(prefs.voice)
+  if (typeof prefs.coachLanguage === 'string') { curLang = prefs.coachLanguage; fillLangUI() }
   if (Number.isFinite(prefs.barOpacity) && !opacityDragging) syncOpacityUI(prefs.barOpacity)
   for (const k of ['jg', 'cs', 'drake', 'coach']) setToggle('part-' + k, prefs.barParts?.[k] !== false)
 }
@@ -76,7 +78,57 @@ function syncVoiceUI(v) {
   if ($('voice-rate-v')) $('voice-rate-v').textContent = curVoice.rate.toFixed(2) + 'x'
   if ($('voice-vol-v')) $('voice-vol-v').textContent = Math.round(curVoice.volume * 100) + '%'
 }
-speechSynthesis.onvoiceschanged = fillVoices
+// ── Coach language: AI text + a Windows voice for that language ──
+const LANG_LABELS = {
+  en: 'English', ko: '한국어 · Korean', es: 'Español · Spanish', pt: 'Português (Brasil)', fr: 'Français · French',
+  de: 'Deutsch · German', it: 'Italiano · Italian', pl: 'Polski · Polish', tr: 'Türkçe · Turkish', ru: 'Русский · Russian',
+  ja: '日本語 · Japanese', zh: '中文 (简体) · Chinese', vi: 'Tiếng Việt · Vietnamese', th: 'ไทย · Thai',
+}
+const LANG_SAMPLE = {
+  ko: '드래곤이 30초 후에 등장합니다.', es: 'El dragón aparece en 30 segundos.', pt: 'O dragão nasce em 30 segundos.',
+  fr: 'Le dragon apparaît dans 30 secondes.', de: 'Der Drache erscheint in 30 Sekunden.', it: 'Il drago appare tra 30 secondi.',
+  pl: 'Smok pojawi się za 30 sekund.', tr: 'Ejderha 30 saniye içinde doğuyor.', ru: 'Дракон появится через 30 секунд.',
+  ja: 'ドラゴンは30秒後に出現します。', zh: '小龙将在30秒后刷新。', vi: 'Rồng sẽ xuất hiện sau 30 giây.', th: 'มังกรจะเกิดในอีก 30 วินาที',
+}
+let curLang = 'en'
+const langVoices = () => speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(curLang))
+function fillLangUI() {
+  const sel = $('lang-select')
+  if (sel && !sel.options.length) {
+    sel.innerHTML = Object.entries(LANG_LABELS).map(([c, l]) => `<option value="${c}">${l}</option>`).join('')
+  }
+  if (sel) sel.value = curLang
+  const isEn = curLang === 'en'
+  const voices = isEn ? [] : langVoices()
+  $('lang-voice-row').hidden = isEn || !voices.length
+  $('lang-voice-missing').hidden = isEn || voices.length > 0
+  if (!isEn && !voices.length) {
+    $('lang-voice-missing-text').textContent = `No ${LANG_LABELS[curLang].split(' · ').pop()} voice on this PC, so the coach will show its text without reading it. Add one in Windows Settings › Time & language › Speech › Add voices, then restart Rift SensAI.`
+  }
+  const vs = $('lang-voice-select')
+  if (vs && voices.length) {
+    vs.innerHTML = '<option value="">Auto (first one found)</option>' +
+      voices.map(v => `<option value="${v.name.replace(/"/g, '&quot;')}">${v.name}</option>`).join('')
+    vs.value = voices.some(v => v.name === curVoice.langName) ? curVoice.langName : ''
+  }
+  fitToContent?.()
+}
+$('lang-select')?.addEventListener('change', async (e) => {
+  curLang = e.target.value
+  fillLangUI()
+  applyPrefs(await window.infoWindow.setCoachLanguage(curLang))
+})
+$('lang-voice-select')?.addEventListener('change', (e) => { curVoice.langName = e.target.value; saveVoice() })
+$('lang-voice-test')?.addEventListener('click', () => {
+  speechSynthesis.cancel()
+  const u = new SpeechSynthesisUtterance(LANG_SAMPLE[curLang] || '')
+  const v = langVoices().find(x => x.name === curVoice.langName) || langVoices()[0]
+  if (v) { u.voice = v; u.lang = v.lang }
+  u.rate = curVoice.rate; u.volume = curVoice.volume
+  speechSynthesis.speak(u)
+})
+
+speechSynthesis.onvoiceschanged = () => { fillVoices(); fillLangUI() }
 fillVoices()
 const saveVoice = () => window.infoWindow.setVoicePrefs(curVoice)
 $('voice-select')?.addEventListener('change', (e) => { curVoice.name = e.target.value; saveVoice() })
@@ -143,6 +195,8 @@ $('toggle-chime')?.addEventListener('click', async () => {
   const prefs = await window.infoWindow.toggleMinimapChime()
   applyPrefs(prefs)
 })
+
+$('toggle-loud')?.addEventListener('click', async () => applyPrefs(await window.infoWindow.toggleLoudCoach()))
 
 $('toggle-quiet')?.addEventListener('click', async () => {
   const prefs = await window.infoWindow.toggleQuietClimb()

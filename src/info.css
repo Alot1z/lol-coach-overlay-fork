@@ -388,3 +388,7 @@ body {
 .link-btn.btn-findmain .btn-go { font-family: var(--font-ui); font-size: 13px; font-weight: 700; letter-spacing: 0; color: var(--gold); }
 .link-btn.btn-findmain:hover { background: rgba(243, 198, 111, 0.08); box-shadow: none; transform: none; }
 .footer { font-family: var(--font-ui); font-size: 13px; color: var(--faint); letter-spacing: 0; }
+
+/* Coach language: the dropdown sits beside its label instead of taking the whole row */
+.voice-select.lang-select { flex: 0 0 190px; }
+.mode-row[hidden] { display: none; }

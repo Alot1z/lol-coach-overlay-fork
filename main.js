@@ -20,6 +20,7 @@ const {
   parseChampionFitReply,
 } = require('./src/services/habitAnalytics')
 const Intel = require('./src/services/championIntel')
+const LoudCoach = require('./src/services/loudCoach')
 
 let mainWindow
 let notifWindow
@@ -267,6 +268,7 @@ function getOverlayPrefs() {
     ttsMuted,
     minimapChime: cfg.minimapChime !== false,
     quietClimbMode: !!cfg.quietClimbMode,
+    loudCoach: !!cfg.loudCoach,
     autoHideMenu: cfg.autoHideMenu !== false,
     clickThrough: cfg.clickThrough !== false,
     barParts: getBarParts(cfg),
@@ -274,13 +276,36 @@ function getOverlayPrefs() {
     barPreset: cfg.barPreset || 'full',
     barOpacity: Number.isFinite(cfg.barOpacity) ? cfg.barOpacity : null,
     learningMode: learningModeSetting(cfg),
+    coachLanguage: coachLanguage(cfg),
   }
+}
+
+// Coach language: what the AI writes in, and which installed Windows voice reads it.
+// Fixed alerts (timers, jungler, Loud Coach) stay in English for now.
+const COACH_LANGS = {
+  en: 'English', ko: 'Korean', es: 'Spanish', pt: 'Brazilian Portuguese', fr: 'French', de: 'German',
+  it: 'Italian', pl: 'Polish', tr: 'Turkish', ru: 'Russian', ja: 'Japanese', zh: 'Simplified Chinese',
+  vi: 'Vietnamese', th: 'Thai',
+}
+function coachLanguage(cfg = loadConfig()) {
+  return COACH_LANGS[cfg.coachLanguage] ? cfg.coachLanguage : 'en'
+}
+// One sentence appended to a system prompt. kind: 'text' (plain answer), 'json' (JSON with text values),
+// 'picks' (the "1. ChampName — reason" list, where champion names must stay parseable).
+function langRule(kind = 'text') {
+  const code = coachLanguage()
+  if (code === 'en') return ''
+  const name = COACH_LANGS[code]
+  const keep = 'Keep champion names, item names and ability keys (Q, W, E, R) in English.'
+  if (kind === 'json') return ` LANGUAGE: keep JSON keys and champion names in English, but write every text value in ${name}. ${keep}`
+  if (kind === 'picks') return ` LANGUAGE: keep the exact line format and the champion names in English; write only the reasons in ${name}.`
+  return ` LANGUAGE: write your whole answer in ${name}. ${keep}`
 }
 
 function getVoicePrefs(cfg = loadConfig()) {
   const v = cfg.voice && typeof cfg.voice === 'object' ? cfg.voice : {}
   const num = (x, lo, hi, d) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d)
-  return { name: typeof v.name === 'string' ? v.name : '', rate: num(v.rate, 0.7, 1.6, 1.06), volume: num(v.volume, 0.2, 1, 0.95) }
+  return { name: typeof v.name === 'string' ? v.name : '', langName: typeof v.langName === 'string' ? v.langName : '', rate: num(v.rate, 0.7, 1.6, 1.06), volume: num(v.volume, 0.2, 1, 0.95) }
 }
 
 const BAR_PRESETS = {
@@ -347,6 +372,15 @@ ipcMain.handle('toggle-quiet-climb', () => {
   return broadcastOverlayPrefs()
 })
 
+ipcMain.handle('toggle-loud-coach', () => {
+  const cfg = loadConfig()
+  const next = !cfg.loudCoach
+  saveConfig({ loudCoach: next })
+  if (next) showCallout({ ...LOUD_PREVIEW })   // turning it on shows what a callout looks like
+  else hideCallout()
+  return broadcastOverlayPrefs()
+})
+
 ipcMain.handle('toggle-click-through', () => {
   const cfg = loadConfig()
   saveConfig({ clickThrough: !(cfg.clickThrough !== false) })
@@ -377,6 +411,12 @@ ipcMain.handle('set-bar-opacity', (_, v) => {
 ipcMain.on('preview-bar-opacity', (_, v) => {
   if (!Number.isFinite(Number(v)) || !mainWindow || mainWindow.isDestroyed()) return
   mainWindow.webContents.send('preview-bar-opacity', clampOpacity(v))
+})
+
+ipcMain.handle('get-coach-languages', () => COACH_LANGS)
+ipcMain.handle('set-coach-language', (_, code) => {
+  if (COACH_LANGS[code]) saveConfig({ coachLanguage: code })
+  return broadcastOverlayPrefs()
 })
 
 ipcMain.handle('set-voice-prefs', (_, v) => {
@@ -1560,7 +1600,9 @@ function createChampSelectWindow() {
   })
 }
 
+const loudChampWarned = new Set()   // champions already warned about in this draft
 function closeChampSelectWindow() {
+  loudChampWarned.clear()
   if (champSelectWindow && !champSelectWindow.isDestroyed()) {
     champSelectWindow.close()
     champSelectWindow = null
@@ -1800,6 +1842,15 @@ function processChampSelect(session) {
     ensureIntel({ me: myLocked, role: pos, others })
   }
 
+  // Loud Coach: warn once per draft when you hover or lock a champion you keep losing on
+  const pick = (myLocked || myHovered)
+  if (pick && !pick.startsWith('#') && !loudChampWarned.has(pick) && loadConfig().loudCoach) {
+    loudChampWarned.add(pick)
+    const stats = computeHabitTrends(loadBattleLog(), loadHistory(), 40).champStats || []
+    const warn = LoudCoach.champPickWarning(stats.filter(c => c.champion !== 'Unknown'), pick)
+    if (warn && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('loud-champ-warning', warn)
+  }
+
   createChampSelectWindow()
   if (champSelectWindow && !champSelectWindow.isDestroyed())
     champSelectWindow.webContents.send('cs-update', state)
@@ -1938,6 +1989,66 @@ function createNotifWindow() {
   notifWindow.setIgnoreMouseEvents(true, { forward: true })
   { const w = notifWindow; notifWindow.on('closed', () => { if (notifWindow === w) notifWindow = null }) }   // a replaced window must not clear its successor
 }
+
+// ── Loud Coach callout: full-screen, click-through graphic over the game ─────
+// Created on first use and hidden between callouts, so it costs nothing while idle.
+let calloutWindow = null
+let calloutReady = null
+let calloutHideTimer = null
+const LOUD_PREVIEW = {
+  kind: 'dragon', color: '#ffa53a', kicker: 'Loud Coach is on · this is a preview',
+  title: 'DRAGON IN 60', steps: ['Push wave', 'Back & buy', 'Group'], duration: 4200,
+}
+
+function ensureCalloutWindow() {
+  if (calloutWindow && !calloutWindow.isDestroyed()) return calloutReady
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds
+  calloutWindow = new BrowserWindow({
+    x, y, width, height,
+    show: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    hasShadow: false,
+    focusable: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'callout-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,   // hidden between callouts: keep timers and animations on time
+    },
+  })
+  calloutWindow.setAlwaysOnTop(true, 'screen-saver')
+  calloutWindow.setIgnoreMouseEvents(true)
+  const w = calloutWindow
+  calloutReady = new Promise(res => w.webContents.once('did-finish-load', res))
+  w.loadFile(path.join(__dirname, 'src', 'callout.html'))
+  w.on('closed', () => { if (calloutWindow === w) { calloutWindow = null; calloutReady = null } })
+  return calloutReady
+}
+
+async function showCallout(c) {
+  if (!c || !c.title) return
+  await ensureCalloutWindow()
+  const w = calloutWindow
+  if (!w || w.isDestroyed()) return
+  const dur = Math.min(9000, Math.max(2500, Number(c.duration) || 5000))
+  if (calloutHideTimer) clearTimeout(calloutHideTimer)
+  if (!w.isVisible()) w.showInactive()          // visible first, so the animations start from frame one
+  w.setAlwaysOnTop(true, 'screen-saver')
+  w.webContents.send('callout', { ...c, duration: dur })
+  calloutHideTimer = setTimeout(hideCallout, dur + 600)   // after the fade-out finishes
+}
+
+function hideCallout() {
+  if (calloutHideTimer) { clearTimeout(calloutHideTimer); calloutHideTimer = null }
+  if (calloutWindow && !calloutWindow.isDestroyed() && calloutWindow.isVisible()) calloutWindow.hide()
+}
+
+ipcMain.on('show-callout', (_, c) => { if (loadConfig().loudCoach) showCallout(c) })
 
 
 // ── Update checker ────────────────────────────────────────────────────────────
@@ -2300,9 +2411,9 @@ ipcMain.handle('ai-trends-recommend', async (_, forceRefresh = false) => {
 
   try {
     const raw = await callAI({
-      systemText: req.systemText + getGameRulesText(),
+      systemText: req.systemText + getGameRulesText() + langRule('json'),
       userText: req.userText,
-      maxTokens: req.maxTokens,
+      maxTokens: langMaxTokens(req.maxTokens),
     })
     const parsed = parseChampionFitReply(raw, buildValidChampCatalog(), req.meta.excludedChamps, 3)
     if (!parsed) return { ok: false, error: 'parse-failed' }
@@ -2354,9 +2465,9 @@ ipcMain.handle('ai-trends-swap', async (_, { champion, index } = {}) => {
 
   try {
     const raw = await callAI({
-      systemText: req.systemText + getGameRulesText(),
+      systemText: req.systemText + getGameRulesText() + langRule('json'),
       userText: req.userText,
-      maxTokens: req.maxTokens,
+      maxTokens: langMaxTokens(req.maxTokens),
     })
     const parsed = parseChampionFitReply(raw, buildValidChampCatalog(), req.meta.excludedChamps, 1)
     const replacement = parsed?.picks?.[0]
@@ -2549,8 +2660,8 @@ ipcMain.handle('ai-postgame', async (event, prompt) => {
 
   try {
     return await callAI({
-      systemText: 'You are a League of Legends post-game coach. Analyze why the player won or lost based on their stats, death breakdown, and key events. If a Player Habit Profile from recent games is provided, explicitly connect this game\'s numbers or deaths to their recurring multi-game pattern when relevant. Give 3-4 specific sentences. Identify the single most important factor and one concrete thing to improve next game. Reference their champion, role, and actual numbers. If a Champion playbook goal is given, say whether they reached it and connect it to the result in one of your sentences. No fluff. No markdown, no asterisks, no bold formatting — plain text only.' + getGameRulesText(),
-      userText: fullPrompt, maxTokens: 220,
+      systemText: 'You are a League of Legends post-game coach. Analyze why the player won or lost based on their stats, death breakdown, and key events. If a Player Habit Profile from recent games is provided, explicitly connect this game\'s numbers or deaths to their recurring multi-game pattern when relevant. Give 3-4 specific sentences. Identify the single most important factor and one concrete thing to improve next game. Reference their champion, role, and actual numbers. If a Champion playbook goal is given, say whether they reached it and connect it to the result in one of your sentences. No fluff. No markdown, no asterisks, no bold formatting — plain text only.' + getGameRulesText() + langRule(),
+      userText: fullPrompt, maxTokens: langMaxTokens(220),
     })
   } catch (e) {
     console.error('AI post-game error:', e.message)
@@ -2621,9 +2732,15 @@ ipcMain.handle('save-api-key', (event, key) => {
   return true
 })
 
+// Non-Latin scripts use more tokens for the same sentence; give them room so answers aren't cut off.
+function langMaxTokens(n) {
+  const code = coachLanguage()
+  return code === 'en' ? n : Math.round(n * (['ko', 'ja', 'zh', 'th', 'ru', 'vi'].includes(code) ? 2 : 1.4))
+}
+
 function trimToSentence(text) {
   if (!text) return text
-  const m = text.match(/^[\s\S]*[.!?]/)
+  const m = text.match(/^[\s\S]*[.!?。！？]/)
   return m ? m[0].trim() : text
 }
 
@@ -2642,10 +2759,11 @@ ipcMain.handle('ai-coaching', async (event, prompt) => {
       ? 'You are a League of Legends coach for an ARAM game on Howling Abyss. Give 1-2 sentences of situational analysis focused on 5v5 teamfighting, skill-shot positioning, target prioritization, and item counter-builds — describe what matters about the current situation and why, and let the player decide what to do with it, rather than issuing a direct command. DO NOT mention Void Grubs, Scuttle Crab, Dragon, Baron, junglers, or roaming. NEVER recommend buying or building an item that is already listed in the player\'s inventory (\'My items\'). Name champions. No fluff, no markdown. Max 50 words.'
       : 'You are a League of Legends in-game coach. Give 1-2 sentences of situational analysis tailored to the player\'s champion, role, and current state — describe what matters about the current situation and why (macro play, win conditions, positioning, build adjustments, objective control) and let the player decide what to do with it, rather than issuing a direct command. Analyze the enemy team composition/items to suggest counter items (e.g. Magic Resist, Anti-heal, Pen) when appropriate. NEVER recommend buying or building an item that is already listed in the player\'s inventory (\'My items\'). Be aware of game momentum (recent events). On death, analyze the killer\'s details to explain the risk for next time. Never suggest objectives or events that have already passed. Use the MY CHAMPION PLAYBOOK, ENEMY SCOUTING and ALLY NOTES when given: name the specific ability or power spike that matters right now. Name champions. No fluff, no markdown. Max 50 words.' + getGameRulesText())
       + (isLearning ? teach : '')
+      + langRule()
 
     return trimToSentence(await callAI({
       systemText,
-      userText: prompt, maxTokens: isLearning ? 170 : 120,
+      userText: prompt, maxTokens: langMaxTokens(isLearning ? 170 : 120),
     }))
   } catch (e) { console.error('AI coaching error:', e.message); return null }
 })
@@ -2668,8 +2786,8 @@ ipcMain.handle('ai-game-start', async (event, prompt) => {
       : 'You are a League of Legends in-game coach giving a game plan at match start. Analyze the matchup and return a JSON object with exactly two keys:\n1. "advice": A string of exactly 2 sentences: one laning strategy based on the champion\'s playstyle and specific lane opponent (use natural ability keys like Q, W shield, or E root when helpful — never parrot awkward tooltip flavor words like "refraction nova" or "refund mechanics", and only mention projectile-blocking mechanics if the lane opponent actually uses projectiles), plus one macro win condition. If a Player Habit Profile from recent games is included, weave a brief personalized reminder of their top recurring leak into the plan when relevant. If player intel with ranks is included, call out high-elo threats by name.\n2. "targetCS": A number representing the recommended target CS per minute for this matchup (e.g., between 5.0 and 9.5). Default to 7.0 if unsure.\nReturn ONLY the JSON object. Do not include markdown formatting or wrapper text.' + getGameRulesText()
 
     const responseText = await callAI({
-      systemText: baseSystem,
-      userText: fullPrompt, maxTokens: 210,
+      systemText: baseSystem + langRule('json'),
+      userText: fullPrompt, maxTokens: langMaxTokens(210),
     })
     if (!responseText) return null
     const cleaned = responseText.replace(/```json|```/g, '').trim()
@@ -2727,8 +2845,8 @@ ipcMain.handle('ai-champ-select', async (event, prompt) => {
 
   try {
     return await callAI({
-      systemText: 'You are a League of Legends champion select coach. Recommend the number of champions the user asks for (3 if unspecified) for the given role. Format your response as exactly that many lines: "1. ChampName — reason" where reason is under 10 words. Consider enemy comp and ally synergy. Never recommend a champion that is banned, already picked by either team, or listed under "Do not recommend". Be specific.' + getGameRulesText(),
-      userText: prompt, maxTokens: 160,
+      systemText: 'You are a League of Legends champion select coach. Recommend the number of champions the user asks for (3 if unspecified) for the given role. Format your response as exactly that many lines: "1. ChampName — reason" where reason is under 10 words. Consider enemy comp and ally synergy. Never recommend a champion that is banned, already picked by either team, or listed under "Do not recommend". Be specific.' + getGameRulesText() + langRule('picks'),
+      userText: prompt, maxTokens: langMaxTokens(160),
     })
   } catch (e) {
     console.error('AI champ-select error:', e.message)
