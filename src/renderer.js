@@ -70,13 +70,15 @@ function coachLangVoice() {
          voices.find(v => v.localService && match(v)) || voices.find(match) || null
 }
 
-// ai: the text came from the AI coach, so it is in the coach language (fixed alerts are English).
+// One voice speaks everything: the voice picked for the coach language (Settings → Voice type).
+// ai: the text came from the AI coach, so it is in the coach language and needs that language's voice.
 function speak(text, urgent = false, { ai = false } = {}) {
   if (ttsMuted || !window.speechSynthesis) return
   let voice = bestVoice
-  if (ai && coachLang !== 'en') {
-    voice = coachLangVoice()
-    if (!voice) return   // no voice installed for this language: show the text, don't read it in an English voice
+  if (coachLang !== 'en') {
+    const lv = coachLangVoice()
+    if (lv) voice = lv
+    else if (ai) return   // no voice for this language: show the AI text, don't read it in an English voice
   }
   if (urgent) {
     window.speechSynthesis.cancel()

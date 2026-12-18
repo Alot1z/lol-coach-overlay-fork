@@ -56,23 +56,18 @@ applyPrefs = function (prefs) {
   if (prefs.voice) syncVoiceUI(prefs.voice)
   if (typeof prefs.coachLanguage === 'string') { curLang = prefs.coachLanguage; fillLangUI() }
   if (Number.isFinite(prefs.barOpacity) && !opacityDragging) syncOpacityUI(prefs.barOpacity)
-  for (const k of ['jg', 'cs', 'drake', 'coach']) setToggle('part-' + k, prefs.barParts?.[k] !== false)
+  for (const k of ['jg', 'cs', 'drake', 'coach']) {
+    const on = prefs.barParts?.[k] !== false, el = $('part-' + k)
+    if (el) { el.classList.toggle('active', on); el.setAttribute('aria-pressed', String(on)) }
+  }
 }
 // ── Presets + voice ──
 for (const n of ['full', 'minimal', 'voice']) {
   $('preset-' + n)?.addEventListener('click', async () => applyPrefs(await window.infoWindow.setBarPreset(n)))
 }
 let curVoice = { name: '', rate: 1.06, volume: 0.95 }
-function fillVoices() {
-  const sel = $('voice-select'); if (!sel) return
-  const voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('en'))
-  sel.innerHTML = '<option value="">Auto (default English)</option>' +
-    voices.map(v => `<option value="${v.name.replace(/"/g, '&quot;')}">${v.name}</option>`).join('')
-  sel.value = curVoice.name
-}
 function syncVoiceUI(v) {
   curVoice = { ...curVoice, ...v }
-  if ($('voice-select')) $('voice-select').value = curVoice.name
   if ($('voice-rate')) $('voice-rate').value = curVoice.rate
   if ($('voice-vol')) $('voice-vol').value = curVoice.volume
   if ($('voice-rate-v')) $('voice-rate-v').textContent = curVoice.rate.toFixed(2) + 'x'
@@ -91,56 +86,52 @@ const LANG_SAMPLE = {
   ja: 'ドラゴンは30秒後に出現します。', zh: '小龙将在30秒后刷新。', vi: 'Rồng sẽ xuất hiện sau 30 giây.', th: 'มังกรจะเกิดในอีก 30 วินาที',
 }
 let curLang = 'en'
+LANG_SAMPLE.en = 'Enemy jungler last seen top side. Dragon spawns in 30 seconds.'
 const langVoices = () => speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith(curLang))
+// One voice setting per language family: `name` for English, `langName` for the coach language otherwise
+const voiceKey = () => (curLang === 'en' ? 'name' : 'langName')
+
+// Coach language, then a single voice picker listing only that language's installed voices
 function fillLangUI() {
   const sel = $('lang-select')
   if (sel && !sel.options.length) {
     sel.innerHTML = Object.entries(LANG_LABELS).map(([c, l]) => `<option value="${c}">${l}</option>`).join('')
   }
   if (sel) sel.value = curLang
-  const isEn = curLang === 'en'
-  const voices = isEn ? [] : langVoices()
-  $('lang-voice-row').hidden = isEn || !voices.length
-  $('lang-voice-missing').hidden = isEn || voices.length > 0
-  if (!isEn && !voices.length) {
-    $('lang-voice-missing-text').textContent = `No ${LANG_LABELS[curLang].split(' · ').pop()} voice on this PC, so the coach will show its text without reading it. Add one in Windows Settings › Time & language › Speech › Add voices, then restart Rift SensAI.`
+  const voices = langVoices()
+  if (!speechSynthesis.getVoices().length) return     // voice list not loaded yet: onvoiceschanged calls back
+  $('voice-row').hidden = !voices.length
+  $('voice-missing').hidden = voices.length > 0
+  if (!voices.length) {
+    $('voice-missing-text').textContent = `No ${LANG_LABELS[curLang].split(' · ').pop()} voice on this PC, so the coach shows its text without reading it. Add one in Windows Settings › Time & language › Speech › Add voices, then restart Rift SensAI.`
   }
-  const vs = $('lang-voice-select')
+  const vs = $('voice-select')
   if (vs && voices.length) {
-    vs.innerHTML = '<option value="">Auto (first one found)</option>' +
+    vs.innerHTML = '<option value="">Auto</option>' +
       voices.map(v => `<option value="${v.name.replace(/"/g, '&quot;')}">${v.name}</option>`).join('')
-    vs.value = voices.some(v => v.name === curVoice.langName) ? curVoice.langName : ''
+    const cur = curVoice[voiceKey()]
+    vs.value = voices.some(v => v.name === cur) ? cur : ''
   }
-  fitToContent?.()
 }
 $('lang-select')?.addEventListener('change', async (e) => {
   curLang = e.target.value
   fillLangUI()
   applyPrefs(await window.infoWindow.setCoachLanguage(curLang))
 })
-$('lang-voice-select')?.addEventListener('change', (e) => { curVoice.langName = e.target.value; saveVoice() })
-$('lang-voice-test')?.addEventListener('click', () => {
-  speechSynthesis.cancel()
-  const u = new SpeechSynthesisUtterance(LANG_SAMPLE[curLang] || '')
-  const v = langVoices().find(x => x.name === curVoice.langName) || langVoices()[0]
-  if (v) { u.voice = v; u.lang = v.lang }
-  u.rate = curVoice.rate; u.volume = curVoice.volume
-  speechSynthesis.speak(u)
-})
 
-speechSynthesis.onvoiceschanged = () => { fillVoices(); fillLangUI() }
-fillVoices()
+speechSynthesis.onvoiceschanged = fillLangUI
+fillLangUI()
 const saveVoice = () => window.infoWindow.setVoicePrefs(curVoice)
-$('voice-select')?.addEventListener('change', (e) => { curVoice.name = e.target.value; saveVoice() })
+$('voice-select')?.addEventListener('change', (e) => { curVoice[voiceKey()] = e.target.value; saveVoice() })
 $('voice-rate')?.addEventListener('input', (e) => { syncVoiceUI({ rate: parseFloat(e.target.value) }) })
 $('voice-rate')?.addEventListener('change', saveVoice)
 $('voice-vol')?.addEventListener('input', (e) => { syncVoiceUI({ volume: parseFloat(e.target.value) }) })
 $('voice-vol')?.addEventListener('change', saveVoice)
 $('voice-test')?.addEventListener('click', () => {
   speechSynthesis.cancel()
-  const u = new SpeechSynthesisUtterance('Enemy jungler last seen top side. Dragon spawns in 30 seconds.')
-  const v = speechSynthesis.getVoices().find(x => x.name === curVoice.name)
-  if (v) u.voice = v
+  const u = new SpeechSynthesisUtterance(LANG_SAMPLE[curLang] || '')
+  const v = langVoices().find(x => x.name === curVoice[voiceKey()]) || langVoices()[0]
+  if (v) { u.voice = v; u.lang = v.lang }
   u.rate = curVoice.rate; u.volume = curVoice.volume
   speechSynthesis.speak(u)
 })
@@ -203,13 +194,33 @@ $('toggle-quiet')?.addEventListener('click', async () => {
   applyPrefs(prefs)
 })
 
-// Fit the window to its content so Settings is a single page without a scrollbar
+// ── Tabs ──
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(t => {
+    const on = t.dataset.tab === name
+    t.classList.toggle('active', on)
+    t.setAttribute('aria-selected', String(on))
+  })
+  document.querySelectorAll('.panel').forEach(p => { p.hidden = p.dataset.panel !== name })
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => showTab(t.dataset.tab)))
+
+// Size the window once, to the tallest tab, so switching tabs or flipping a toggle never moves it.
+// Each panel is measured at its natural height (not the stretched content area, which made the window
+// grow a few pixels and creep upward on every toggle).
 function fitToContent() {
-  const header = document.getElementById('header')
-  const content = document.getElementById('content')
-  if (!header || !content) return
-  const h = header.offsetHeight + content.scrollHeight + 6   // + top/bottom borders
-  window.infoWindow?.fitHeight?.(h)
+  const header = $('header'), tabs = $('tabs'), content = $('content')
+  if (!header || !tabs || !content) return
+  const cs = getComputedStyle(content)
+  const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+  let tallest = 0
+  document.querySelectorAll('.panel').forEach(p => {
+    const was = p.hidden
+    p.hidden = false
+    tallest = Math.max(tallest, p.offsetHeight)
+    p.hidden = was
+  })
+  window.infoWindow?.fitHeight?.(header.offsetHeight + tabs.offsetHeight + tallest + pad + 8)
 }
 window.addEventListener('load', () => { fitToContent(); setTimeout(fitToContent, 300) })
 document.fonts?.ready?.then(fitToContent)
