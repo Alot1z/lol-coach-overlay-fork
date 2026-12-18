@@ -134,3 +134,4 @@ body.on #timer-fill { animation: drain linear forwards; animation-duration: var(
   body.on #card { animation: none; transform: translate(-50%, 0); opacity: 1; }
   body.on #title { animation: none; }
 }
+#title .verdict { color: var(--c); }

@@ -21,6 +21,7 @@ const {
 } = require('./src/services/habitAnalytics')
 const Intel = require('./src/services/championIntel')
 const LoudCoach = require('./src/services/loudCoach')
+const LocalNames = require('./src/services/localNames')
 
 let mainWindow
 let notifWindow
@@ -277,6 +278,7 @@ function getOverlayPrefs() {
     barOpacity: Number.isFinite(cfg.barOpacity) ? cfg.barOpacity : null,
     learningMode: learningModeSetting(cfg),
     coachLanguage: coachLanguage(cfg),
+    localChamps: localNames?.lang === coachLanguage(cfg) ? localNames.champs : null,
   }
 }
 
@@ -290,16 +292,56 @@ const COACH_LANGS = {
 function coachLanguage(cfg = loadConfig()) {
   return COACH_LANGS[cfg.coachLanguage] ? cfg.coachLanguage : 'en'
 }
-// One sentence appended to a system prompt. kind: 'text' (plain answer), 'json' (JSON with text values),
-// 'picks' (the "1. ChampName — reason" list, where champion names must stay parseable).
-function langRule(kind = 'text') {
+// Official champion and item names in the coach language (Data Dragon), cached on disk per patch.
+// { lang, version, champs: { English: Local }, items: { English: Local } }
+let localNames = null
+let localNamesLoading = null
+const localNamesPath = (lang) => path.join(app.getPath('userData'), `local-names-${lang}.json`)
+
+function loadLocalNames(lang = coachLanguage()) {
+  if (lang === 'en') { localNames = null; return Promise.resolve(null) }
+  if (localNames?.lang === lang) return Promise.resolve(localNames)
+  if (localNamesLoading?.lang === lang) return localNamesLoading.p
+  const p = (async () => {
+    let cached = null
+    try { cached = JSON.parse(fs.readFileSync(localNamesPath(lang), 'utf8')) } catch {}
+    try {
+      const version = ddVersion || (await fetchJSON('https://ddragon.leagueoflegends.com/api/versions.json'))[0]
+      if (cached?.version === version && cached.champs) { localNames = { lang, ...cached }; return localNames }
+      const loc = LocalNames.DDRAGON_LOCALE[lang]
+      const base = `https://ddragon.leagueoflegends.com/cdn/${version}/data`
+      const [enC, lcC, enI, lcI] = await Promise.all([
+        fetchJSON(`${base}/en_US/champion.json`), fetchJSON(`${base}/${loc}/champion.json`),
+        fetchJSON(`${base}/en_US/item.json`), fetchJSON(`${base}/${loc}/item.json`),
+      ])
+      const maps = LocalNames.buildNameMaps(enC, lcC, enI, lcI)
+      try { fs.writeFileSync(localNamesPath(lang), JSON.stringify({ version, ...maps })) } catch {}
+      localNames = { lang, version, ...maps }
+    } catch (e) {
+      console.log('Local names fetch failed:', e.message)
+      if (cached?.champs) localNames = { lang, ...cached }   // older patch beats English names
+    }
+    if (localNames?.lang === lang) broadcastOverlayPrefs()   // the bar needs the champion names for spoken lines
+    return localNames?.lang === lang ? localNames : null
+  })()
+  localNamesLoading = { lang, p }
+  return p
+}
+
+// Appended to a system prompt. kind: 'text' (plain answer), 'json' (JSON with text values),
+// 'picks' (the "1. ChampName — reason" list, where champion names must stay English to be parsed).
+// userText: the prompt, so the AI gets the official local names of the champions and items it mentions.
+function langRule(kind = 'text', userText = '') {
   const code = coachLanguage()
   if (code === 'en') return ''
   const name = COACH_LANGS[code]
-  const keep = 'Keep champion names, item names and ability keys (Q, W, E, R) in English.'
-  if (kind === 'json') return ` LANGUAGE: keep JSON keys and champion names in English, but write every text value in ${name}. ${keep}`
-  if (kind === 'picks') return ` LANGUAGE: keep the exact line format and the champion names in English; write only the reasons in ${name}.`
-  return ` LANGUAGE: write your whole answer in ${name}. ${keep}`
+  const names = localNames?.lang === code ? localNames : null
+  const gloss = names ? LocalNames.glossaryFor(userText, names) : []
+  const glossary = gloss.length ? ` Official ${name} names for this game: ${gloss.join('; ')}.` : ''
+  const local = `Use the official ${name} League of Legends client names for champions, items, abilities and objectives, never English names.${glossary} Ability keys (Q, W, E, R) may stay as letters.`
+  if (kind === 'json') return ` LANGUAGE: keep JSON keys in English and any champion name used as a value on its own in English (it is parsed), but write every sentence in ${name}. In sentences: ${local}`
+  if (kind === 'picks') return ` LANGUAGE: keep the exact line format with the champion name before the dash in English (it is parsed); write the reasons in ${name}. In reasons: ${local}`
+  return ` LANGUAGE: write your whole answer in ${name}. ${local}`
 }
 
 function getVoicePrefs(cfg = loadConfig()) {
@@ -415,7 +457,7 @@ ipcMain.on('preview-bar-opacity', (_, v) => {
 
 ipcMain.handle('get-coach-languages', () => COACH_LANGS)
 ipcMain.handle('set-coach-language', (_, code) => {
-  if (COACH_LANGS[code]) saveConfig({ coachLanguage: code })
+  if (COACH_LANGS[code]) { saveConfig({ coachLanguage: code }); loadLocalNames(code) }
   return broadcastOverlayPrefs()
 })
 
@@ -1846,7 +1888,8 @@ function processChampSelect(session) {
   const pick = (myLocked || myHovered)
   if (pick && !pick.startsWith('#') && !loudChampWarned.has(pick) && loadConfig().loudCoach) {
     loudChampWarned.add(pick)
-    const stats = computeHabitTrends(loadBattleLog(), loadHistory(), 40).champStats || []
+    // Every saved game (the log keeps up to 100): a champion you keep losing on stays flagged even after a break
+    const stats = computeHabitTrends(loadBattleLog(), loadHistory(), Infinity).champStats || []
     const warn = LoudCoach.champPickWarning(stats.filter(c => c.champion !== 'Unknown'), pick)
     if (warn && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('loud-champ-warning', warn)
   }
@@ -2411,7 +2454,7 @@ ipcMain.handle('ai-trends-recommend', async (_, forceRefresh = false) => {
 
   try {
     const raw = await callAI({
-      systemText: req.systemText + getGameRulesText() + langRule('json'),
+      systemText: req.systemText + getGameRulesText() + langRule('json', req.userText),
       userText: req.userText,
       maxTokens: langMaxTokens(req.maxTokens),
     })
@@ -2465,7 +2508,7 @@ ipcMain.handle('ai-trends-swap', async (_, { champion, index } = {}) => {
 
   try {
     const raw = await callAI({
-      systemText: req.systemText + getGameRulesText() + langRule('json'),
+      systemText: req.systemText + getGameRulesText() + langRule('json', req.userText),
       userText: req.userText,
       maxTokens: langMaxTokens(req.maxTokens),
     })
@@ -2660,7 +2703,7 @@ ipcMain.handle('ai-postgame', async (event, prompt) => {
 
   try {
     return await callAI({
-      systemText: 'You are a League of Legends post-game coach. Analyze why the player won or lost based on their stats, death breakdown, and key events. If a Player Habit Profile from recent games is provided, explicitly connect this game\'s numbers or deaths to their recurring multi-game pattern when relevant. Give 3-4 specific sentences. Identify the single most important factor and one concrete thing to improve next game. Reference their champion, role, and actual numbers. If a Champion playbook goal is given, say whether they reached it and connect it to the result in one of your sentences. No fluff. No markdown, no asterisks, no bold formatting — plain text only.' + getGameRulesText() + langRule(),
+      systemText: 'You are a League of Legends post-game coach. Analyze why the player won or lost based on their stats, death breakdown, and key events. If a Player Habit Profile from recent games is provided, explicitly connect this game\'s numbers or deaths to their recurring multi-game pattern when relevant. Give 3-4 specific sentences. Identify the single most important factor and one concrete thing to improve next game. Reference their champion, role, and actual numbers. If a Champion playbook goal is given, say whether they reached it and connect it to the result in one of your sentences. No fluff. No markdown, no asterisks, no bold formatting — plain text only.' + getGameRulesText() + langRule('text', fullPrompt),
       userText: fullPrompt, maxTokens: langMaxTokens(220),
     })
   } catch (e) {
@@ -2759,7 +2802,7 @@ ipcMain.handle('ai-coaching', async (event, prompt) => {
       ? 'You are a League of Legends coach for an ARAM game on Howling Abyss. Give 1-2 sentences of situational analysis focused on 5v5 teamfighting, skill-shot positioning, target prioritization, and item counter-builds — describe what matters about the current situation and why, and let the player decide what to do with it, rather than issuing a direct command. DO NOT mention Void Grubs, Scuttle Crab, Dragon, Baron, junglers, or roaming. NEVER recommend buying or building an item that is already listed in the player\'s inventory (\'My items\'). Name champions. No fluff, no markdown. Max 50 words.'
       : 'You are a League of Legends in-game coach. Give 1-2 sentences of situational analysis tailored to the player\'s champion, role, and current state — describe what matters about the current situation and why (macro play, win conditions, positioning, build adjustments, objective control) and let the player decide what to do with it, rather than issuing a direct command. Analyze the enemy team composition/items to suggest counter items (e.g. Magic Resist, Anti-heal, Pen) when appropriate. NEVER recommend buying or building an item that is already listed in the player\'s inventory (\'My items\'). Be aware of game momentum (recent events). On death, analyze the killer\'s details to explain the risk for next time. Never suggest objectives or events that have already passed. Use the MY CHAMPION PLAYBOOK, ENEMY SCOUTING and ALLY NOTES when given: name the specific ability or power spike that matters right now. Name champions. No fluff, no markdown. Max 50 words.' + getGameRulesText())
       + (isLearning ? teach : '')
-      + langRule()
+      + langRule('text', prompt)
 
     return trimToSentence(await callAI({
       systemText,
@@ -2786,7 +2829,7 @@ ipcMain.handle('ai-game-start', async (event, prompt) => {
       : 'You are a League of Legends in-game coach giving a game plan at match start. Analyze the matchup and return a JSON object with exactly two keys:\n1. "advice": A string of exactly 2 sentences: one laning strategy based on the champion\'s playstyle and specific lane opponent (use natural ability keys like Q, W shield, or E root when helpful — never parrot awkward tooltip flavor words like "refraction nova" or "refund mechanics", and only mention projectile-blocking mechanics if the lane opponent actually uses projectiles), plus one macro win condition. If a Player Habit Profile from recent games is included, weave a brief personalized reminder of their top recurring leak into the plan when relevant. If player intel with ranks is included, call out high-elo threats by name.\n2. "targetCS": A number representing the recommended target CS per minute for this matchup (e.g., between 5.0 and 9.5). Default to 7.0 if unsure.\nReturn ONLY the JSON object. Do not include markdown formatting or wrapper text.' + getGameRulesText()
 
     const responseText = await callAI({
-      systemText: baseSystem + langRule('json'),
+      systemText: baseSystem + langRule('json', fullPrompt),
       userText: fullPrompt, maxTokens: langMaxTokens(210),
     })
     if (!responseText) return null
@@ -2845,7 +2888,7 @@ ipcMain.handle('ai-champ-select', async (event, prompt) => {
 
   try {
     return await callAI({
-      systemText: 'You are a League of Legends champion select coach. Recommend the number of champions the user asks for (3 if unspecified) for the given role. Format your response as exactly that many lines: "1. ChampName — reason" where reason is under 10 words. Consider enemy comp and ally synergy. Never recommend a champion that is banned, already picked by either team, or listed under "Do not recommend". Be specific.' + getGameRulesText() + langRule('picks'),
+      systemText: 'You are a League of Legends champion select coach. Recommend the number of champions the user asks for (3 if unspecified) for the given role. Format your response as exactly that many lines: "1. ChampName — reason" where reason is under 10 words. Consider enemy comp and ally synergy. Never recommend a champion that is banned, already picked by either team, or listed under "Do not recommend". Be specific.' + getGameRulesText() + langRule('picks', prompt),
       userText: prompt, maxTokens: langMaxTokens(160),
     })
   } catch (e) {
@@ -2909,7 +2952,7 @@ ipcMain.handle('save-alert-settings', (_, mutes) => saveConfig({ alertMutes: mut
 app.whenReady().then(() => {
   createWindow()
   createTray()
-  loadChampionMap().then(loadItemRecipes)   // item recipes reuse ddVersion set by the champ map load
+  loadChampionMap().then(loadItemRecipes).then(() => loadLocalNames())   // both reuse ddVersion set by the champ map load
   startLCUPolling()
   checkForUpdate()
 

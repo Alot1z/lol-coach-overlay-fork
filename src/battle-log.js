@@ -318,8 +318,9 @@ function renderMatches(battleLog = [], history = []) {
   }
   // Leak marks only exist for games inside the Trends range: say where that range ends.
   const t = latestPayload.trends
-  const cutAt = t?.gameLeaks && latestPayload.range !== 'all' && t.sampleSize && merged.length > t.sampleSize ? t.sampleSize : -1
-  const cutHtml = `<div class="range-cut">Leak marks cover your last ${cutAt} matches. Change the range on Trends to mark more.</div>`
+  const reach = t?.windowSize ?? t?.sampleSize
+  const cutAt = t?.gameLeaks && latestPayload.range !== 'all' && t.sampleSize && merged.length > reach ? reach : -1
+  const cutHtml = `<div class="range-cut">Leak marks cover your last ${t?.sampleSize} Summoner's Rift matches. Change the range on Trends to mark more.</div>`
   let idx = 0
   list.innerHTML = groups.map(g => {
     const w = g.items.filter(e => e.result === 'Win').length
@@ -438,14 +439,15 @@ function renderTrends(t) {
   if (!t || !t.sampleSize) {
     // No range switch here: there is nothing to switch between yet.
     el.innerHTML = `<div class="v-board"><div class="v-head"><span class="v-rec">No matches yet</span></div>
-      <p class="v-empty">Play a game with Rift SensAI running. After 3 matches this board shows your top 5 leaks, how you die, and your champion pool.</p></div>`
+      <p class="v-empty">${t?.aramSkipped ? `Trends count Summoner's Rift games only, so your ${t.aramSkipped} ARAM ${t.aramSkipped === 1 ? 'game is' : 'games are'} left out. ` : ''}Play a game with Rift SensAI running. After 3 matches this board shows your top 5 leaks, how you die, and your champion pool.</p></div>`
     requestTrendsFit()
     return
   }
 
-  const covered = range === 'all' ? `all ${t.sampleSize} saved matches` : `last ${t.sampleSize} matches`
+  const covered = range === 'all' ? `all ${t.sampleSize} Summoner's Rift matches` : `last ${t.sampleSize} Summoner's Rift matches`
   const wr = t.winRate != null ? `${t.winRate}%` : '—'
-  const noResult = t.undecided > 0 ? ` · ${t.undecided} with no result` : ''
+  const noResult = (t.undecided > 0 ? ` · ${t.undecided} with no result` : '')
+    + (t.aramSkipped > 0 ? ` · ${t.aramSkipped} ARAM not counted` : '')
   const head = `<div class="v-head">
       <span class="v-rec"><b class="nar">${t.wins}–${t.losses}</b> <span class="nar">${wr}</span> <em>${covered}${noResult}</em></span>
       ${rangeHtml}

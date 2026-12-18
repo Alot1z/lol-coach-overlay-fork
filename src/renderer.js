@@ -24,6 +24,7 @@ let ttsMuted = false
 let bestVoice = null
 let voicePrefs = { name: '', langName: '', rate: 1.06, volume: 0.95 }
 let coachLang = 'en'   // language the AI coach writes in (Settings → Coach language)
+let localChamps = null // { English champion name: name in the coach language } from Data Dragon
 let repickVoice = () => {}
 
 function initVoice() {
@@ -70,15 +71,28 @@ function coachLangVoice() {
          voices.find(v => v.localService && match(v)) || voices.find(match) || null
 }
 
-// One voice speaks everything: the voice picked for the coach language (Settings → Voice type).
-// ai: the text came from the AI coach, so it is in the coach language and needs that language's voice.
-function speak(text, urgent = false, { ai = false } = {}) {
+// One voice, one language: everything spoken is in the coach language (Settings → Language & Voice).
+//  ai: the text came from the AI coach, already written in the coach language.
+//  id/params: a fixed line with translations in services/voiceLines.js; `text` is its English wording.
+// With a voice installed for the coach language, a fixed line is spoken only if it has a translation;
+// untranslated lines stay on screen. With no voice installed, fixed lines fall back to English.
+function speak(text, urgent = false, { ai = false, id = null, params = {} } = {}) {
   if (ttsMuted || !window.speechSynthesis) return
   let voice = bestVoice
   if (coachLang !== 'en') {
     const lv = coachLangVoice()
-    if (lv) voice = lv
-    else if (ai) return   // no voice for this language: show the AI text, don't read it in an English voice
+    if (lv) {
+      voice = lv
+      if (!ai) {
+        const loc = (n) => localChamps?.[n] || n
+        const p = { ...params }
+        if (p.champ) p.champ = loc(p.champ)
+        if (Array.isArray(p.alts)) p.alts = p.alts.map(loc)
+        const t = id && window.VoiceLines?.line(coachLang, id, p)
+        if (!t) return
+        text = t
+      }
+    } else if (ai) return   // no voice for this language: show the AI text, don't read it in an English voice
   }
   if (urgent) {
     window.speechSynthesis.cancel()
@@ -88,7 +102,9 @@ function speak(text, urgent = false, { ai = false } = {}) {
     if (currentSpeechUrgent) return
     window.speechSynthesis.cancel()
   }
-  const utt   = new SpeechSynthesisUtterance(sanitizeForTTS(text))
+  let said = sanitizeForTTS(text)
+  if (!voice || /^en/i.test(voice.lang)) said = window.VoiceLines?.sayAs(said) ?? said   // English voices misread some names
+  const utt   = new SpeechSynthesisUtterance(said)
   utt.voice   = voice
   if (voice?.lang) utt.lang = voice.lang
   utt.rate    = voicePrefs.rate
@@ -105,15 +121,19 @@ function isCoachStatementRelevant(text, apiElapsedTime = 0) {
 
   const lowerText = text.toLowerCase();
   
-  // Parse relative time mentions, e.g. "in 30s", "in 30 seconds", "in 1 minute", "in 1m"
-  const relativeTimeRegex = /(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m)\b/gi;
+  // Parse relative time mentions, e.g. "in 30s", "in 30 seconds", "in 1 minute", "in 1m", and the same
+  // in every coach language ("30초", "30秒", "30 segundos", "1 минуту"...). Minute words are listed first.
+  const MIN_WORDS = 'minutes?|mins?|m|분|分钟|分|minutos?|minutes?|minuten?|minuti|minut[ay]?|dakika|минут[уы]?|phút|นาที'
+  const SEC_WORDS = 'seconds?|secs?|s|초|秒|segundos?|secondes?|sekunden?|secondi|sekund[ay]?|saniye|секунд[уы]?|giây|วินาที'
+  const relativeTimeRegex = new RegExp(`(\\d+)\\s*(${MIN_WORDS}|${SEC_WORDS})(?![a-z])`, 'gi');
+  const minuteUnit = new RegExp(`^(${MIN_WORDS})$`, 'i')
   let match;
   let mentionedTimeSec = null;
 
   while ((match = relativeTimeRegex.exec(lowerText)) !== null) {
     const value = parseInt(match[1], 10);
     const unit = match[2].toLowerCase();
-    if (unit.startsWith('m')) {
+    if (minuteUnit.test(unit)) {
       mentionedTimeSec = value * 60;
     } else {
       mentionedTimeSec = value;
@@ -163,10 +183,12 @@ function isCoachStatementRelevant(text, apiElapsedTime = 0) {
     }
   }
 
-  const hasDragon = lowerText.includes('dragon') || lowerText.includes('drake');
-  const hasBaron = lowerText.includes('baron');
-  const hasGrubs = lowerText.includes('grub');
-  const hasHerald = lowerText.includes('herald');
+  // Objective names in the coach language too (드래곤, 내셔 남작, ...)
+  const objLocal = (key) => { const n = window.VoiceLines?.OBJ?.[coachLang]?.[key]; return !!n && lowerText.includes(n.toLowerCase()) }
+  const hasDragon = lowerText.includes('dragon') || lowerText.includes('drake') || objLocal('dragon') || objLocal('elder');
+  const hasBaron = lowerText.includes('baron') || objLocal('baron');
+  const hasGrubs = lowerText.includes('grub') || objLocal('grubs');
+  const hasHerald = lowerText.includes('herald') || objLocal('herald');
 
   // Void Grubs and Rift Herald are one-time objectives with a hard despawn —
   // once that window's closed, any mention of them is stale by definition.
@@ -191,7 +213,8 @@ function isCoachStatementRelevant(text, apiElapsedTime = 0) {
   const aliveWords  = /\b(alive|respawned|back (?:up|in lane)|returned)\b/i;
   for (const p of state.allPlayers ?? []) {
     const champLower = p.championName?.toLowerCase();
-    if (!champLower || !lowerText.includes(champLower)) continue;
+    const localLower = localChamps?.[p.championName]?.toLowerCase()   // 야스오 for Yasuo
+    if (!champLower || !(lowerText.includes(champLower) || (localLower && lowerText.includes(localLower)))) continue;
 
     if (deathWords.test(lowerText) && !aliveWords.test(lowerText) && !p.isDead) {
       console.log(`[Relevance Filter] Rejected — ${p.championName} is alive now, but AI said: "${text}"`);
@@ -285,6 +308,7 @@ function applyBarPrefs(p) {
   overlayPrefs.autoHideMenu = p.autoHideMenu !== false
   if (p.voice) { voicePrefs = { ...voicePrefs, ...p.voice }; repickVoice() }
   if (typeof p.coachLanguage === 'string') coachLang = p.coachLanguage
+  localChamps = p.localChamps || null
   if (Number.isFinite(p.barOpacity)) applyOpacity(p.barOpacity)
   else window.lolCoach.setBarOpacity?.(opacityValue)
   overlayPrefs.barParts = { jg: true, cs: true, drake: true, coach: true, ...(p.barParts || {}) }
@@ -1115,7 +1139,8 @@ function checkTimeline(gameTime) {
       if (ALERT_CATS.has(alert.cat)) {
         pushAlert(msg, alert.cat, alert.pri)
         // Feature 1: Speak urgent objective alerts
-        if (alert.pri === 'urgent') speak(msg.replace(/[🐛🐉🟣⚔⚠]/gu, '').replace(/\(\d+:\d+\)/, '').trim(), true)
+        if (alert.pri === 'urgent') speak(msg.replace(/[🐛🐉🟣⚔⚠]/gu, '').replace(/\(\d+:\d+\)/, '').trim(), true,
+          { id: 'obj_up', params: { obj: alert.obj || 'dragon' } })
       } else {
         setFocus(msg, alert.pri === 'urgent')
       }
@@ -1147,7 +1172,7 @@ function checkRespawnAlerts(gameTime) {
     if (!fixedElder && !state.respawnAlerted.has(d0) && dLeft <= 0) {
       state.respawnAlerted.add(d0)
       pushAlert(`🐉 ${dName.toUpperCase()} UP`, 'objective', 'urgent')
-      speak(`${dName} is up`, true)
+      speak(`${dName} is up`, true, { id: 'obj_up', params: { obj: state.nextDragonIsElder ? 'elder' : 'dragon' } })
     }
   }
 
@@ -1167,7 +1192,7 @@ function checkRespawnAlerts(gameTime) {
     if (!state.respawnAlerted.has(b0) && bLeft <= 0) {
       state.respawnAlerted.add(b0)
       pushAlert('🟣 BARON NASHOR BACK UP', 'objective', 'urgent')
-      speak('Baron Nashor is back up', true)
+      speak('Baron Nashor is back up', true, { id: 'obj_up', params: { obj: 'baron' } })
     }
   }
 }
@@ -1216,11 +1241,11 @@ function checkEvents(events, activeName, allPlayers, myTeam) {
           if (state.enemyDrakes === SOUL_AT - 1) {
             window.lolCoach.showCenterNotif('🐉 ENEMY SOUL POINT — their next dragon is Dragon Soul', 'urgent')
             playUrgentSound()
-            speak('Enemy soul point. Their next dragon is Dragon Soul.', true)
+            speak('Enemy soul point. Their next dragon is Dragon Soul.', true, { id: 'enemy_soul_point' })
           } else if (state.enemyDrakes === SOUL_AT) {
             window.lolCoach.showCenterNotif('🐉 Enemy has Dragon Soul', 'urgent')
             playUrgentSound()
-            speak('Enemy has Dragon Soul.', true)
+            speak('Enemy has Dragon Soul.', true, { id: 'enemy_soul' })
           }
         }
       }
@@ -1360,7 +1385,7 @@ function checkEvents(events, activeName, allPlayers, myTeam) {
       if (!stale) {
         state.justDied = true
         state.lastKillerName = ev.KillerName
-        speak('You died', true)
+        speak('You died', true, { id: 'you_died' })
       }
     }
 
@@ -1485,7 +1510,7 @@ function updateJungler(gameTime, allPlayers, myTeam) {
         const msg = `⚠ ${state.jungler.champion} missing`
         window.lolCoach.showCenterNotif(msg, 'urgent')
         playUrgentSound()
-        speak(`${state.jungler.champion} missing`, true)
+        speak(`${state.jungler.champion} missing`, true, { id: 'jg_missing', params: { champ: state.jungler.champion } })
         state.jungler.unseenAlertAt = gameTime
       }
     } else if (scuttleWin || (gameTime >= 160 && gameTime <= 210)) {
@@ -1520,7 +1545,8 @@ function checkObjectiveJgProximity(gameTime, unseen) {
     state.objJgAlertedAt[w.key] = gameTime
     setJunglerThreat('warning')
     pushAlert(`👀 ${state.jungler.champion} unaccounted for — likely near ${w.label}`, 'gank', 'warning')
-    speak(`${state.jungler.champion} unaccounted for, likely near ${w.label}`, false)
+    speak(`${state.jungler.champion} unaccounted for, likely near ${w.label}`, false,
+      { id: 'jg_near', params: { champ: state.jungler.champion, obj: window.VoiceLines?.objKey(w.label) } })
   }
 }
 
@@ -1910,7 +1936,7 @@ function checkMissingLaners(allPlayers, myTeam, me, gameTime) {
       const role = enemy.position === 'MIDDLE' ? 'Mid' : enemy.position === 'TOP' ? 'Top' : 'Bot'
       const msg  = `👁 Enemy ${role} (${enemy.championName}) missing`
       pushAlert(msg, 'missing', enemy.position === 'MIDDLE' ? 'warning' : 'normal')
-      if (enemy.position === 'MIDDLE') speak(`Enemy mid ${enemy.championName} missing.`, false)
+      if (enemy.position === 'MIDDLE') speak(`Enemy mid ${enemy.championName} missing.`, false, { id: 'mid_missing', params: { champ: enemy.championName } })
     }
   }
 }
@@ -1945,18 +1971,20 @@ function checkEnemyPushWindow(allPlayers, myTeam, me, gameTime) {
       ? `${totalDead} enemies down — numbers advantage`
       : `${totalDead} enemies down — objectives are open`
     pushAlert(msg, 'push', 'urgent')
-    speak(state.isARAM ? `${totalDead} enemies down. Numbers advantage.` : `${totalDead} enemies down. Objectives are open.`, true)
+    speak(state.isARAM ? `${totalDead} enemies down. Numbers advantage.` : `${totalDead} enemies down. Objectives are open.`, true,
+      { id: state.isARAM ? 'enemies_down_aram' : 'enemies_down', params: { n: totalDead } })
   } else if (lanerDied && totalDead >= 2) {
     const msg = state.isARAM
       ? '2 enemies down'
       : 'Laner down with backup — objective window open'
     pushAlert(msg, 'push', 'warning')
-    speak(state.isARAM ? '2 enemies down.' : 'Laner down with backup. Objective window open.', false)
+    speak(state.isARAM ? '2 enemies down.' : 'Laner down with backup. Objective window open.', false,
+      { id: state.isARAM ? 'two_down_aram' : 'laner_down_backup' })
   } else if (lanerDied) {
     const t = Math.ceil(lanerDied.respawnTimer ?? 0)
     const tStr = t > 0 ? ` — ${t}s window` : ''
     pushAlert(`Enemy laner dead${tStr}`, 'push', 'normal')
-    speak('Enemy laner is dead.', false)
+    speak('Enemy laner is dead.', false, { id: 'laner_dead' })
   }
 }
 
@@ -1972,13 +2000,14 @@ function checkRoamWindows(me, opponent, gameTime) {
       state.roamAlerts.add(`respawn-soon-${opponent.summonerName}`)
       const msg = `⚠ Enemy ${opponent.championName} respawning in ${Math.ceil(respawnTimer)}s`
       pushAlert(msg, 'wave', 'warning')
-      speak(`Enemy ${opponent.championName} respawning in ${Math.ceil(respawnTimer)} seconds.`, false)
+      speak(`Enemy ${opponent.championName} respawning in ${Math.ceil(respawnTimer)} seconds.`, false,
+        { id: 'opp_respawning', params: { champ: opponent.championName, s: Math.ceil(respawnTimer) } })
     }
   } else {
     if (state.laneOpponentWasDead && !isDead) {
       const msg = `⚔ Enemy ${opponent.championName} respawned — returning to lane`
       pushAlert(msg, 'wave', 'normal')
-      speak(`Enemy ${opponent.championName} respawned, returning to lane.`, false)
+      speak(`Enemy ${opponent.championName} respawned, returning to lane.`, false, { id: 'opp_respawned', params: { champ: opponent.championName } })
       state.roamAlerts.delete(`respawn-soon-${opponent.summonerName}`)
     }
 
@@ -1990,7 +2019,7 @@ function checkRoamWindows(me, opponent, gameTime) {
     if (boughtItem && prevItems.length > 0 && !state.laneOpponentWasDead) {
       const msg = `⚡ Enemy ${opponent.championName} recalled & bought items — possible power spike`
       pushAlert(msg, 'wave', 'normal')
-      speak(`Enemy ${opponent.championName} recalled and bought items.`, false)
+      speak(`Enemy ${opponent.championName} recalled and bought items.`, false, { id: 'opp_recalled', params: { champ: opponent.championName } })
     }
     state.opponentPrevItems = oppItems
   }
@@ -2058,7 +2087,7 @@ function checkActiveBuffTimers(gameTime) {
 function loudCallout(c) {
   if (!c) return
   state.loud.lastAt = state.gameTime
-  speak(c.say, true)
+  speak(c.say, true, { id: c.sayId, params: c.sayParams })
   window.lolCoach.showCallout?.({ kind: c.kind, color: c.color, kicker: c.kicker, title: c.title, steps: c.steps, duration: c.duration })
   setFocus(`📣 ${c.title}`, true, c.color, true)
   state.alertLogFull.push({ msg: `📣 ${c.title}`, cat: 'loud', pri: 'urgent', time: state.gameTime })
@@ -2080,8 +2109,12 @@ function checkLoudCoach(gameTime, me, cs) {
 
   // 1. Objective call (highest priority: fires even right after another callout)
   if (!isDead) {
+    // Swiftplay: a drake nobody takes despawns at 15:00 and Elder spawns, so call Elder even then
+    const swiftElder = state.isSwiftplay && state.nextDragonSpawn <= gameTime && gameTime < SWIFT_ELDER_AT
     const obj = L.dueObjectiveCall({
-      gameTime, nextDragonSpawn: state.nextDragonSpawn, nextDragonIsElder: state.nextDragonIsElder,
+      gameTime,
+      nextDragonSpawn: swiftElder ? SWIFT_ELDER_AT : state.nextDragonSpawn,
+      nextDragonIsElder: swiftElder || state.nextDragonIsElder,
       nextBaronSpawn: state.nextBaronSpawn, gold: state.currentGold, fired: s.fired,
     })
     if (obj) {
@@ -2093,8 +2126,8 @@ function checkLoudCoach(gameTime, me, cs) {
     }
   }
 
-  // 2. Fight check on respawn
-  const fight = L.dueFightCheck({ gameTime, wasDead: s.wasDead, isDead, lastAt: s.lastFightAt })
+  // 2. Fight verdict on respawn (FIGHT / CAREFUL / WAIT from the scoreboard)
+  const fight = L.dueFightCheck({ gameTime, wasDead: s.wasDead, isDead, lastAt: s.lastFightAt, players: state.allPlayers, me })
   s.wasDead = isDead
   if (fight && gameTime - s.lastAt >= 6) {
     s.lastFightAt = gameTime
@@ -2104,10 +2137,12 @@ function checkLoudCoach(gameTime, me, cs) {
 
   // 3. Side wave when farming has stalled
   if (gameTime - s.lastAt < 20) return
-  const spawns = [state.nextDragonSpawn, state.nextBaronSpawn].map(t => t - gameTime).filter(x => x >= 0)
+  const spawns = [state.nextDragonSpawn, state.nextBaronSpawn, ...(state.isSwiftplay ? [SWIFT_ELDER_AT] : [])]
+    .map(t => t - gameTime).filter(x => x >= 0)
   const farm = L.dueSideWave({
     gameTime, position: state.myPosition, samples: s.csSamples, aliveSince: s.aliveSince,
     lastAt: s.lastFarmAt, nextObjectiveIn: spawns.length ? Math.min(...spawns) : Infinity,
+    swiftplay: state.isSwiftplay,
   })
   if (farm) {
     s.lastFarmAt = gameTime
@@ -2118,7 +2153,7 @@ function checkLoudCoach(gameTime, me, cs) {
 // 4. Champ-select warning, decided in main from your match history
 window.lolCoach.onLoudChampWarning?.((c) => {
   if (!overlayPrefs.loudCoach || !c) return
-  speak(c.say, true)
+  speak(c.say, true, { id: c.sayId, params: c.sayParams })
   window.lolCoach.showCallout?.(c)
 })
 

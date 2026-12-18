@@ -13,6 +13,41 @@ Live objective timers, jungler tracking, CS and gold deltas, AI-generated coachi
 
 The screenshots below are the app's real windows, rendered with sample match data.
 
+### New in v3.7: Loud Coach & Your Language
+
+Two big additions: **Loud Coach**, the loudest setting yet, with big on-screen callouts for the habits that lose games, and a **coach that speaks your language**, with 13 languages beyond English.
+
+![Loud Coach callouts: Dragon in 60 with Push wave, Back, Group; a champion warning for 0W 6L on Locke; and the respawn fight verdicts 5v4 FIGHT, 3v5 WAIT and 5v5 CAREFUL](docs/screenshots/loud-coach.png)
+
+#### Loud Coach (off by default)
+Turn it on in **Settings → Coach**. Each callout is spoken and shown as a large card with a glowing screen edge, then gets out of the way.
+- **Dragon / Baron in 60:** a minute before each spawn, "Push wave › Back › Group". If you're holding 1,100+ gold it shows the amount, so you back and buy first.
+- **Fight or wait when you respawn:** a one-word verdict read from the live scoreboard: **5v4 FIGHT**, **5v5 CAREFUL** or **3v5 WAIT**, with the reason underneath ("Zed dead 20s", "2 allies dead · 15s", "Yasuo 8/1 alive"). Riot doesn't share cooldowns or positions, so Flash and ultimate stay your call.
+- **Catch a side wave:** after laning (15:00, or 10:00 in Swiftplay), when your farming drops under 5 CS a minute for two minutes. Never right before an objective.
+- **Champion warning in champ select:** hover or lock a champion you keep losing on (3+ games, 35% or lower across all your saved games) and it suggests your best ones instead: "0W 6L ON LOCKE · Try Aurelion Sol · Try Ahri".
+- Also a **📣 LOUD COACH** button in the control panel.
+
+![Settings, Language & Voice tab: Coach language set to Korean with the Heami voice](docs/screenshots/settings-language.png)
+
+#### Your language
+Pick it in **Settings → Language & Voice**: English, 한국어, Español, Português, Français, Deutsch, Italiano, Polski, Türkçe, Русский, 日本語, 中文, Tiếng Việt or ไทย.
+- **The AI coach writes in it:** game plans, live tips, post-game reviews, Trends analysis and champion picks.
+- **The voice speaks only that language.** Every spoken alert is translated (objectives, jungler missing, respawns, Dragon Soul warnings, Loud Coach callouts), so it never switches to English mid-game. A line without a translation stays on screen instead of being read in English.
+- **Official champion and item names** from Riot for your language: 야스오, 존야의 모래시계, not English names dropped into Korean sentences.
+- **One voice list:** Voice type lists only the Windows voices installed for your language. If none is installed, it tells you how to add one, and alerts stay in English until you do.
+- Menus and on-screen labels stay in English.
+
+#### Settings, reorganized
+- **Four tabs:** Coach, Bar, Language & Voice, About. The window is short again and no longer creeps up the screen when you flip a toggle.
+- **Show on bar** is a 2×2 set of chips instead of four rows.
+
+#### Trends and timers
+- **ARAM no longer counts in Trends.** ARAM games stay in your Matches list, but win rate, champion records, leaks, the drill and champion warnings use Summoner's Rift games only. The header says how many were left out: "last 20 Summoner's Rift matches · 5 ARAM not counted".
+- **Swiftplay Elder:** the 15:00 Elder call now fires even if nobody took a dragon.
+
+#### Voice fixes
+- The English voice says **"Vee", not "six"**, for Vi, and reads Jarvan IV, Kai'Sa, K'Sante, Kog'Maw, Cho'Gath, Kha'Zix, Rek'Sai, Vel'Koz, Bel'Veth, Xin Zhao and about a dozen other names properly.
+
 ### New in v3.6: Honest Trends, Undo & Keyboard Control
 
 A full pass on the Battle Log window. Trends now tells you the truth about your games, Matches is easier to read, nothing can be deleted by accident, and the whole window works from the keyboard.

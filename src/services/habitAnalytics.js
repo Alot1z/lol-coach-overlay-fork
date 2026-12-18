@@ -73,7 +73,12 @@ function mergeMatchLogs(battleLog = [], history = []) {
 
 function computeHabitTrends(battleLog = [], history = [], limit = 20) {
   const all = mergeMatchLogs(battleLog, history)
-  const games = all.slice(0, limit)
+  // Trends are Summoner's Rift habits: ARAM stays in the Battle Log list but never in win rates,
+  // champion records, leaks or the drill (random champions, nonstop fighting, no lanes or objectives).
+  const games = all.filter(g => !g.isARAM).slice(0, limit)
+  // How far back the window reaches in the full list, and the ARAM games skipped inside it
+  const windowSize = games.length ? all.indexOf(games[games.length - 1]) + 1 : all.length
+  const aramSkipped = all.slice(0, windowSize).filter(g => g.isARAM).length
 
   let wins = 0, losses = 0
   let totalEarlyDeaths = 0, earlyDeathGames = 0
@@ -361,6 +366,8 @@ function computeHabitTrends(battleLog = [], history = [], limit = 20) {
 
   const result = {
     sampleSize: games.length,
+    windowSize,
+    aramSkipped,
     srGamesWithTelemetry,
     wins,
     losses,

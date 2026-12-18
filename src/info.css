@@ -425,3 +425,5 @@ body {
 .part-chip:hover { color: var(--ink); border-color: #4a4a4b; }
 .part-chip.active { color: var(--teal); background: rgba(0, 222, 201, 0.10); border-color: rgba(0, 222, 201, 0.5); }
 .part-chip.active::before { content: '●  '; color: var(--teal); }
+/* "Language & Voice" is the longest tab label: let it take the room it needs */
+.tab[data-tab="voice"] { flex: 1.6; white-space: nowrap; }

@@ -186,3 +186,20 @@ test('leaks record whether the deciding game is the newest match', () => {
   const early = t.topLeaks.find(l => l.key === 'early_deaths')
   assert.equal(early.lastIsNewest, true)
 })
+
+test('ARAM games stay out of Trends: record, champions and the window count only Summoner\'s Rift', () => {
+  const games = [
+    mkGame({ result: 'Win', champion: 'Ahri', date: '2026-12-15T05:00:00.000Z', deathLog: [] }),
+    mkGame({ result: 'Lose', champion: 'Vi', isARAM: true, date: '2026-12-15T04:00:00.000Z', deathLog: [{ time: 100, tag: 'Bad Fight' }] }),
+    mkGame({ result: 'Lose', champion: 'Ahri', date: '2026-12-15T03:00:00.000Z', deathLog: [] }),
+    mkGame({ result: 'Win', champion: 'Jinx', isARAM: true, date: '2026-12-15T02:00:00.000Z', deathLog: [] }),
+    mkGame({ result: 'Win', champion: 'Syndra', date: '2026-12-15T01:00:00.000Z', deathLog: [] }),
+  ]
+  const t = H.computeHabitTrends(games, [], 2)
+  assert.equal(t.sampleSize, 2)
+  assert.equal(t.wins + t.losses, 2)
+  assert.equal(t.windowSize, 3, 'last 2 SR games reach 3 games back in the list')
+  assert.equal(t.aramSkipped, 1)
+  assert.ok(!t.champStats.some(c => c.champion === 'Vi'))
+  assert.equal(t.deathPhases.total, 0)
+})
