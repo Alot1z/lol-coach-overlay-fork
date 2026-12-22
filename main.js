@@ -73,7 +73,11 @@ function saveChampRecs(store) {
 function hasActiveAiKey() {
   const cfg = loadConfig()
   const provider = pickProvider(cfg)
-  return provider === 'gemini' ? !!cfg.geminiApiKey : !!cfg.apiKey
+  if (provider === 'gemini') return !!cfg.geminiApiKey
+  if (provider === 'anthropic') return !!cfg.apiKey
+  if (provider === 'local') return true
+  if (provider === 'session') return !!(cfg.sessionToken && typeof cfg.sessionToken === 'string' && cfg.sessionToken.length > 0)
+  return false
 }
 
 function lookupChampId(name) {
@@ -871,6 +875,10 @@ function initAI(cfg) {
   riotApiKey = SCOUT_ENABLED ? (cfg.riotApiKey?.trim() || null) : null
   ttsMuted = cfg.soundMuted === true
   riotRegion = cfg.riotRegion || 'americas'
+  // Session token is loaded encrypted like the other keys. Local stores no token.
+  sessionToken = cfg.sessionToken && typeof cfg.sessionToken === 'string' && cfg.sessionToken.startsWith(ENC_PREFIX)
+    ? cfg.sessionToken
+    : (cfg.sessionToken && typeof cfg.sessionToken === 'string' ? cfg.sessionToken : null)
 }
 
 let gameRulesCached = null
@@ -2799,7 +2807,34 @@ function callLocal({ baseUrl, model, systemText, userText, maxTokens, timeoutMs 
   })
 }
 
+// ── Session provider (local endpoint on 127.0.0.1:8790, bearer token) ───────
+// Default host/port/base: 127.0.0.1:8790 /v1. Token is stored encrypted like the
+// Gemini and Claude keys. No key or token is printed anywhere.
+function callSession({ baseUrl, model, systemText, userText, maxTokens, token, timeoutMs = 30000, retryMs = 250 }) {
+  if (!baseUrl) throw new Error('session baseUrl is required')
+  if (!token || typeof token !== 'string') throw new Error('session token is required')
+      return callOpenAi(baseUrl, model, systemText, userText, maxTokens, {
+    timeoutMs,
+    retryMs,
+    maxRetries: 1,
+    headers: { Authorization: 'Bearer ' + token },
+  })
+}
+
 const { callOpenAi } = require('./tests/support');
+
+function sessionBaseUrlOrDefault() {
+  const cfg = loadConfig()
+  const host = cfg.sessionHost || '127.0.0.1'
+  const port = cfg.sessionPort != null ? cfg.sessionPort : 8790
+  const basePath = cfg.sessionBasePath || '/v1'
+  return `http://${host}:${port}${basePath}`
+}
+
+function sessionModelOrDefault() {
+  return loadConfig().sessionModel || 'session-model'
+}
+
 
 ipcMain.handle('ai-coaching', async (event, prompt) => {
   const hasKey = aiProvider === 'gemini' ? !!geminiApiKey : !!anthropicApiKey

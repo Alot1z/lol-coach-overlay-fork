@@ -27,15 +27,23 @@ function callOpenAi(baseUrl, model, systemText, userText, maxTokens, options) {
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () { reject(new Error('timed out')); }, timeoutMs);
 
+      var headers = {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+      };
+      if (options && options.headers) {
+        var keys = Object.keys(options.headers);
+        for (var i = 0; i < keys.length; i++) {
+          headers[keys[i]] = options.headers[keys[i]];
+        }
+      }
+
       var req = transport.request({
         hostname: url.hostname,
         port: url.port || (url.protocol === 'https:' ? 443 : 80),
         path: path,
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-        },
+        headers: headers,
       }, function (res) {
         clearTimeout(timer);
         var data = '';
@@ -44,10 +52,6 @@ function callOpenAi(baseUrl, model, systemText, userText, maxTokens, options) {
           var parsed = null;
           try { parsed = JSON.parse(data); } catch (e) {}
           if (parsed && parsed.error && parsed.error.message) {
-            reject(new Error(parsed.error.message));
-            return;
-          }
-          if (parsed && parsed.object === 'error' && parsed.error && parsed.error.message) {
             reject(new Error(parsed.error.message));
             return;
           }
