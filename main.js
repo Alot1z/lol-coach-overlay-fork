@@ -2787,6 +2787,20 @@ function trimToSentence(text) {
   return m ? m[0].trim() : text
 }
 
+// ── Local provider (Ollama / any OpenAI-style endpoint) ──────────────────────
+// Endpoint speaks POST /v1/chat/completions with { model, messages, max_tokens }.
+// Default is a local Ollama instance at http://127.0.0.1:11434/v1. No key is stored for Local.
+
+function callLocal({ baseUrl, model, systemText, userText, maxTokens, timeoutMs = 30000, retryMs = 250 }) {
+  return callOpenAi(baseUrl, model, systemText, userText, maxTokens, {
+    timeoutMs,
+    retryMs,
+    maxRetries: 1,
+  })
+}
+
+const { callOpenAi } = require('./tests/support');
+
 ipcMain.handle('ai-coaching', async (event, prompt) => {
   const hasKey = aiProvider === 'gemini' ? !!geminiApiKey : !!anthropicApiKey
   if (!hasKey) return null
