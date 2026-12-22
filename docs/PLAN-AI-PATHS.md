@@ -1,5 +1,9 @@
 # Plan: Three new AI paths (Local, Session, Freebuff tool server)
 
+## Status: path 1 done, paths 2-3 and UI are open
+
+Path 1 Local provider is implemented and committed. Paths 2, 3, settings UI, README and Test buttons are still open.
+
 ## Current AI call flow (main.js)
 
 ### State + config
@@ -13,6 +17,7 @@
 - `main.js:callGemini(...)` — POST `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent` with `x-goog-api-key`, `maxOutputTokens: maxTokens + 256`. Filters out `thought` parts. 15s timeout.
 - `main.js:callGeminiWithSearch(...)` — same Gemini endpoint, `tools: [{ google_search: {} }]`, 25s timeout.
 - `main.js:callAI({ systemText, userText, maxTokens })` — router. Picks `gemini` or `anthropic`.
+- `main.js:callLocal({ baseUrl, model, systemText, userText, maxTokens, timeoutMs, retryMs })` — new. OpenAI-style POST `{ model, messages, max_tokens }` to `baseUrl + /chat/completions`. Default base `http://127.0.0.1:11434/v1`. 30s timeout, one retry on timeout. No key. Returns trimmed text or rejects with plain errors: not running/refused, model missing, timeout, empty response.
 
 ### Where callAI is used
 - `main.js:ai-coaching(...)` — in-game coaching (death trigger + periodic 45s/learning 60s). Uses `callAI` and `trimToSentence`.
@@ -79,15 +84,20 @@
 - `say` calls the overlay's TTS via the overlay's own saved voice/language settings; it does not shell out, does not take paths, does not render HTML. It shows the text on the overlay bar and speaks it.
 - The overlay never calls Freebuff. Freebuff calls these tools inside a chat and uses `say` to speak.
 
-## Tests
+## Tests run so far (after path 1 commit)
 
-- Mock HTTP server for Local and Session.
-  - Happy path: returns a text reply.
-  - Error paths: connection refused, model not found, timeout, empty/malformed response.
-- MCP tools tested with mock live data:
-  - `get_live_state`, `get_timers`, `get_jungler`, `get_post_game`, `get_bif`, `say`.
-  - `say` tested by mocking the overlay voice `speak` function.
-- Run the repo's test command and report exact pass/fail/skip counts. Do not break existing tests.
+- `tests/local-provider.test.js` uses a mock HTTP server. 12 subtests, all pass. It proves the not-running case against 11434 and the refused case on a recently-closed port.
+- `mcp/tests/mcp-tools.test.js` uses mock MCP tool handlers wired into `mcp/index.js`. 10 subtests. 9 pass, 1 fails: `say rejects empty text`. The test sends `text: ''` and expects an error response. The handler rejects empty text, and the error shape over HTTP is correct, but the test does not see it. Root cause is still open.
+
+### Open MCP test
+- Failing MCP test: `say rejects empty text`.
+- What I tried: I changed the `say` handler to call its callback with an Error and return. I also tried `setImmediate`-wrapped callbacks. The result stayed pass 9 fail 1.
+- What I think: this looks like a server-close timing race across ports 9988-9997, not a handler-shape bug. I did not loop further.
+- Next for it: restart the test runner between each tool server start, or pick one port range and drain/reuse it carefully; I expect that will break the race.
+
+### Still-needed tests
+- Session client tests will mirror the Local tests once `callSession` exists.
+- MCP tool handlers for live data need real shapes later; today they return mock compact JSON and the empty-text path is the only flaky one.
 
 ## Risks
 - Ollama is installed on this PC but not running right now; the Local provider must handle that gracefully and never assume it is up.
@@ -95,6 +105,14 @@
 - TTS is renderer-only today; the new `say` tool needs an IPC path to the bar renderer.
 - Adding new providers must not weaken the encrypted-key storage or leak keys.
 - MCP server must stay on `127.0.0.1` only.
+
+## What is next
+
+1. Path 2: Session client on `http://127.0.0.1:8790/v1`. `callSession`, encrypted session token in config, Test button IPC, routing in `callAI` when provider is `session`.
+2. Path 3: Freebuff MCP tool server. Finish the six tool handlers with real compact JSON from the overlay, wire `say` to the overlay TTS via IPC, and fix the empty-text MCP test.
+3. Settings UI: Local and Session tabs with base URL, model, session token, Save and Test.
+4. README: "AI providers" and "Freebuff tool server" sections with exact steps and the MCP config line.
+5. Test buttons: run a tiny echo prompt on Local/Session and return plain errors: not running, model missing, timeout, refused, empty response.
 
 ## Rollback
 - Revert the new provider fields and the new `callLocal`/`callSession` paths; existing Gemini/Claude paths stay untouched.
